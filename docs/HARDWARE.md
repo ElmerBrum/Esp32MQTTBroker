@@ -50,9 +50,9 @@ Na versão **JC4827W543N (sem touch)**, o leitor MicroSD utiliza pinos SPI próp
 | Função (`config.h`) | GPIO (ESP32-S3) | Observação |
 | :--- | :---: | :--- |
 | `SdCardPinConfig::CS` | **GPIO 10** | Chip Select do cartão MicroSD |
-| `SdCardPinConfig::SCK` | **GPIO 12** | Clock SPI (16 MHz) |
-| `SdCardPinConfig::MOSI` | **GPIO 13** | Master Out Slave In |
-| `SdCardPinConfig::MISO` | **GPIO 11** | Master In Slave Out |
+| `SdCardPinConfig::SCK` | **GPIO 12** | Clock SPI (`CLK`, 8 MHz com fallback 4 MHz) |
+| `SdCardPinConfig::MOSI` | **GPIO 11** | Master Out Slave In (`CMD`) |
+| `SdCardPinConfig::MISO` | **GPIO 13** | Master In Slave Out (`D0`) |
 
 ---
 

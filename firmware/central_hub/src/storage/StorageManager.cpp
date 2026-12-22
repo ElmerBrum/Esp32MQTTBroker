@@ -123,21 +123,48 @@ bool StorageManager::begin() {
         ensureDir(LittleFS, StoragePaths::HISTORY_DIR);
     }
 
-    sdSpi_.begin(
-        SdCardPinConfig::SCK,
-        SdCardPinConfig::MISO,
-        SdCardPinConfig::MOSI,
-        SdCardPinConfig::CS);
+    struct SdProbeProfile {
+        const char* label;
+        int8_t sck;
+        int8_t miso;
+        int8_t mosi;
+        int8_t cs;
+        uint32_t freqHz;
+    };
 
-    sdMounted_ = SD.begin(SdCardPinConfig::CS, sdSpi_, SdCardPinConfig::SPI_FREQ_HZ);
-    if (sdMounted_ && SD.cardType() == CARD_NONE) {
+    // Variantes da placa JC4827W543 podem mapear MOSI/MISO em (13/11) ou (11/13).
+    // Testamos ambas com clock conservador (4 MHz e 1 MHz) para maxima compatibilidade.
+    const SdProbeProfile profiles[] = {
+        {"MOSI=13/MISO=11 @4MHz", SdCardPinConfig::SCK, 11, 13, SdCardPinConfig::CS, 4000000},
+        {"MOSI=11/MISO=13 @4MHz", SdCardPinConfig::SCK, 13, 11, SdCardPinConfig::CS, 4000000},
+        {"MOSI=13/MISO=11 @1MHz", SdCardPinConfig::SCK, 11, 13, SdCardPinConfig::CS, 1000000},
+        {"MOSI=11/MISO=13 @1MHz", SdCardPinConfig::SCK, 13, 11, SdCardPinConfig::CS, 1000000},
+    };
+
+    sdMounted_ = false;
+    for (const SdProbeProfile& profile : profiles) {
+        pinMode(profile.cs, OUTPUT);
+        digitalWrite(profile.cs, HIGH);
+        delay(10);
+
+        sdSpi_.begin(profile.sck, profile.miso, profile.mosi, profile.cs);
+        if (SD.begin(profile.cs, sdSpi_, profile.freqHz) && SD.cardType() != CARD_NONE) {
+            sdMounted_ = true;
+            ensureDir(SD, StoragePaths::CONFIG_DIR);
+            ensureDir(SD, StoragePaths::HISTORY_DIR);
+            Serial.printf("[Storage] MicroSD montado (%s): %llu MB\n",
+                          profile.label,
+                          static_cast<unsigned long long>(SD.cardSize() / (1024ULL * 1024ULL)));
+            break;
+        }
+
         SD.end();
-        sdMounted_ = false;
+        sdSpi_.end();
+        delay(20);
     }
 
-    if (sdMounted_) {
-        ensureDir(SD, StoragePaths::CONFIG_DIR);
-        ensureDir(SD, StoragePaths::HISTORY_DIR);
+    if (!sdMounted_) {
+        Serial.println("[Storage] MicroSD nao detectado em nenhum perfil SPI (usando LittleFS para config).");
     }
 
     return littleFsMounted_ || sdMounted_;

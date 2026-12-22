@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace HubDeviceConfig {
-constexpr const char* FIRMWARE_VERSION = "1.0.0";
+constexpr const char* FIRMWARE_VERSION = "1.0.1";
 constexpr const char* BOARD_NAME = "JC4827W543 (ESP32-S3)";
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 }  // namespace HubDeviceConfig
@@ -28,12 +28,13 @@ constexpr uint8_t BACKLIGHT_PWM_RES_BITS = 8;
 }  // namespace DisplayPinConfig
 
 namespace SdCardPinConfig {
-// Slot MicroSD (SPI dedicado no JC4827W543N sem touch)
+// Slot MicroSD (SPI no JC4827W543: CS=10, MOSI/CMD=11, SCK/CLK=12, MISO/D0=13)
 constexpr int8_t CS = 10;
 constexpr int8_t SCK = 12;
-constexpr int8_t MOSI = 13;
-constexpr int8_t MISO = 11;
-constexpr uint32_t SPI_FREQ_HZ = 16000000;
+constexpr int8_t MOSI = 11;
+constexpr int8_t MISO = 13;
+constexpr uint32_t SPI_FREQ_HZ = 8000000;
+constexpr uint32_t SPI_FALLBACK_FREQ_HZ = 4000000;
 }  // namespace SdCardPinConfig
 
 namespace HubLimits {

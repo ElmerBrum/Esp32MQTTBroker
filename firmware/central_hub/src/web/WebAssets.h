@@ -34,6 +34,8 @@ button{cursor:pointer}
 .badge{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--card);border:1px solid var(--border);font-size:12px;color:var(--text);white-space:nowrap}
 .badge.clickable{cursor:pointer;transition:border-color .15s,background .15s}
 .badge.clickable:hover{border-color:var(--accent);background:var(--card-hi)}
+.badge.logout{color:var(--muted)}
+.badge.logout:hover{border-color:rgba(239,68,68,.55);color:#fca5a5;background:rgba(239,68,68,.12)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0}
 .dot.ok{background:var(--ok);box-shadow:0 0 8px rgba(34,197,94,.65)}
 .dot.warn{background:var(--warn);box-shadow:0 0 8px rgba(245,158,11,.65)}
@@ -194,6 +196,7 @@ button{cursor:pointer}
         <span class="dot" id="netDot"></span>
         <span id="netText">Rede: --</span>
       </div>
+      <button type="button" class="badge clickable logout" id="btnLogout" title="Encerrar sessão">Sair</button>
     </div>
 
     <div class="quick-controls">
@@ -533,6 +536,10 @@ button{cursor:pointer}
 
   async function apiFetch(url, options) {
     const res = await fetch(url, options);
+    if (res.status === 401) {
+      window.location.replace('/login');
+      throw new Error('Sessão expirada');
+    }
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) {}
@@ -1400,6 +1407,13 @@ button{cursor:pointer}
       }
     });
 
+    $('btnLogout').addEventListener('click', async () => {
+      try {
+        await fetch('/api/logout', { method: 'POST' });
+      } catch (_) {}
+      window.location.replace('/login');
+    });
+
     $('quickBrightness').addEventListener('input', (e) => {
       const val = e.target.value;
       $('quickBrightnessVal').textContent = `${val}%`;
@@ -1481,6 +1495,137 @@ button{cursor:pointer}
   }
 
   init();
+})();
+</script>
+</body>
+</html>
+)rawliteral";
+
+inline const char LOGIN_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Central IoT — Login</title>
+<style>
+:root{
+  --bg:#090f1d;--bg2:#0f172a;--card:#131f33;
+  --border:#22324d;--border-hi:#334a70;--text:#e6edf7;--muted:#8fa3bf;
+  --accent:#38bdf8;--err:#ef4444;--radius:12px;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:radial-gradient(circle at top right,#112240 0%,var(--bg) 55%);
+  color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;
+  min-height:100vh;display:grid;place-items:center;padding:16px;
+}
+.card{
+  width:100%;max-width:380px;background:rgba(15,23,42,.94);
+  border:1px solid var(--border);border-radius:var(--radius);
+  padding:26px 24px 24px;box-shadow:0 18px 42px rgba(0,0,0,.45);
+}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.logo{
+  width:40px;height:40px;border-radius:10px;
+  background:linear-gradient(135deg,#0284c7,#22d3ee);
+  display:grid;place-items:center;font-weight:800;font-size:16px;
+  color:#04111f;flex-shrink:0;box-shadow:0 0 18px rgba(56,189,248,.28);
+}
+.head h1{font-size:18px;font-weight:700;letter-spacing:-.01em}
+.head p{font-size:12px;color:var(--muted);margin-top:2px}
+.error-banner{
+  display:none;margin-bottom:14px;padding:10px 12px;border-radius:9px;
+  background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.48);
+  color:#fecaca;font-size:13px;
+}
+.error-banner.show{display:block}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-size:12px;color:var(--muted);font-weight:600}
+.field input{
+  width:100%;background:#0a1222;border:1px solid var(--border-hi);
+  border-radius:9px;padding:10px 12px;color:var(--text);
+  font-family:inherit;font-size:14px;outline:none;transition:border-color .15s;
+}
+.field input:focus{border-color:var(--accent)}
+.btn{
+  width:100%;margin-top:4px;padding:11px 14px;border-radius:9px;
+  border:1px solid #38bdf8;background:linear-gradient(135deg,#0284c7,#0ea5e9);
+  color:#fff;font-family:inherit;font-size:14px;font-weight:600;
+  cursor:pointer;transition:filter .15s,border-color .15s;
+}
+.btn:hover{filter:brightness(1.08);border-color:#7dd3fc}
+.btn:disabled{opacity:.6;cursor:not-allowed}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="head">
+    <div class="logo">IoT</div>
+    <div>
+      <h1>Central IoT — Login</h1>
+      <p>Acesse o painel e o broker MQTT local</p>
+    </div>
+  </div>
+  <div id="errorBanner" class="error-banner" role="alert"></div>
+  <form id="loginForm">
+    <div class="field">
+      <label for="username">Usuário</label>
+      <input type="text" id="username" name="username" autocomplete="username" required autofocus>
+    </div>
+    <div class="field">
+      <label for="password">Senha</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn" id="btnSubmit">Entrar</button>
+  </form>
+</main>
+<script>
+(() => {
+  'use strict';
+  const form = document.getElementById('loginForm');
+  const userInput = document.getElementById('username');
+  const passInput = document.getElementById('password');
+  const btn = document.getElementById('btnSubmit');
+  const errBox = document.getElementById('errorBanner');
+
+  function showError(msg) {
+    errBox.textContent = msg;
+    errBox.classList.add('show');
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errBox.classList.remove('show');
+    btn.disabled = true;
+    btn.textContent = 'Entrando...';
+
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          username: userInput.value.trim(),
+          password: passInput.value
+        })
+      });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch (_) {}
+      if (!res.ok) {
+        showError((data && data.error) ? data.error : 'Usuário ou senha inválidos');
+        passInput.select();
+        return;
+      }
+      window.location.replace('/');
+    } catch (_) {
+      showError('Falha de comunicação com a central.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Entrar';
+    }
+  });
 })();
 </script>
 </body>

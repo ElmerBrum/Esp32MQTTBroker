@@ -4,21 +4,37 @@ Este guia documenta todos os endpoints HTTP servidos na porta `:80` (`http://cen
 
 ---
 
-## 1. Endpoints da API REST
+## 1. Autenticação Web e Endpoints da API REST
 
-Todos os endpoints respondem em `application/json` (exceto `/api/export.csv`, que responde em `text/csv`).
+O painel web (`GET /`) e todos os endpoints `/api/*` (exceto `/api/login` e `/api/logout`) exigem sessão autenticada via cookie `HttpOnly` (`hub_session`, validade padrão de `24h`, até `4` sessões simultâneas em RAM).
 
-| Método | Rota | Descrição |
-| :--- | :--- | :--- |
-| `GET` | `/api/status` | Saúde do sistema, Wi-Fi/mDNS/NTP, MicroSD/LittleFS, heap, PSRAM e contadores MQTT |
-| `GET` | `/api/topics` | Lista todos os tópicos descobertos automaticamente pelo `SensorRegistry` e seus campos JSON |
-| `GET` | `/api/layout` | Retorna a configuração atual de tela e widgets (`/config/layout.json`) |
-| `PUT` / `POST` | `/api/layout` | Valida, salva `/config/layout.json` e aplica imediatamente no display e na web |
-| `GET` | `/api/widgets/live` | Valores ao vivo extraídos para cada widget configurado, incluindo alertas e flag *stale* |
-| `GET` | `/api/history` | Consulta série histórica (até `240` pontos) armazenada em `/history/YYYY-MM-DD.jsonl` |
-| `GET` | `/api/export.csv` | Exporta registros históricos em formato CSV para download |
-| `POST` | `/api/display/brightness` | Ajusta o brilho PWM do backlight (`5` a `100%`) |
-| `POST` | `/api/display/page` | Altera a página ativa exibida na tela física 4.3" |
+- **Credenciais padrão** (configuráveis em `firmware/central_hub/config.h`, namespace `HubAuthConfig`):
+  - **Usuário:** `admin`
+  - **Senha:** `dogmeat`
+- Requisições não autenticadas a `GET /` recebem redirecionamento `302` para `/login`; chamadas a `/api/*` sem sessão válida retornam `401 Unauthorized` (`{"error":"Nao autenticado"}`).
+
+Todos os endpoints da API respondem em `application/json` (exceto `/api/export.csv`, que responde em `text/csv`).
+
+| Método | Rota | Auth | Descrição |
+| :--- | :--- | :---: | :--- |
+| `GET` | `/login` | Pública | Página HTML de login (redireciona `302` para `/` se já autenticado) |
+| `POST` | `/api/login` | Pública | Autentica `{"username","password"}` e define o cookie `hub_session` |
+| `POST` | `/api/logout` | Pública | Revoga a sessão atual e limpa o cookie `hub_session` |
+| `GET` | `/` | Sessão | Dashboard web principal (redireciona `302` para `/login` sem sessão) |
+| `GET` | `/api/status` | Sessão | Saúde do sistema, Wi-Fi/mDNS/NTP, MicroSD/LittleFS, heap, PSRAM e contadores MQTT |
+| `GET` | `/api/topics` | Sessão | Lista todos os tópicos descobertos automaticamente pelo `SensorRegistry` e seus campos JSON |
+| `GET` | `/api/layout` | Sessão | Retorna a configuração atual de tela e widgets (`/config/layout.json`) |
+| `POST` | `/api/layout` | Sessão | Valida, salva `/config/layout.json` e aplica imediatamente no display e na web |
+| `GET` | `/api/widgets/live` | Sessão | Valores ao vivo extraídos para cada widget configurado, incluindo alertas e flag *stale* |
+| `GET` | `/api/history` | Sessão | Consulta série histórica (até `240` pontos) armazenada em `/history/YYYY-MM-DD.jsonl` |
+| `GET` | `/api/export.csv` | Sessão | Exporta registros históricos em formato CSV para download |
+| `POST` | `/api/display/brightness` | Sessão | Ajusta o brilho PWM do backlight (`5` a `100%`) |
+| `POST` | `/api/display/page` | Sessão | Altera a página ativa exibida na tela física 4.3" |
+
+### 1.0 Autenticação (`/login`, `/api/login`, `/api/logout`)
+
+- `POST /api/login`: recebe `{"username":"admin","password":"dogmeat"}`. Em caso de sucesso retorna `200 {"ok":true}` com cabeçalho `Set-Cookie: hub_session=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`. Em caso de credenciais inválidas retorna `401 {"error":"Usuario ou senha invalidos"}`.
+- `POST /api/logout`: revoga o token da sessão atual no `AuthManager`, limpa o cookie (`Max-Age=0`) e retorna `200 {"ok":true}`.
 
 ### 1.1 `GET /api/status`
 

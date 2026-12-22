@@ -9,6 +9,7 @@
 
 #include "../../config.h"
 #include "../models/HubModels.h"
+#include "AuthManager.h"
 
 struct WebServiceCallbacks {
     std::function<HubRuntimeStatus()> getStatus;
@@ -24,7 +25,10 @@ struct WebServiceCallbacks {
 
 class WebServerService {
 public:
-    WebServerService(uint16_t port, WebServiceCallbacks callbacks);
+    WebServerService(uint16_t port,
+                     WebServiceCallbacks callbacks,
+                     const char* authUser,
+                     const char* authPass);
 
     void begin();
     void loop();
@@ -32,10 +36,16 @@ public:
 private:
     WebServer server_;
     WebServiceCallbacks callbacks_;
+    AuthManager authManager_;
     bool started_ = false;
 
     void registerRoutes();
+    bool isRequestAuthenticated();
+    bool requireApiAuth();
 
+    void handleLoginPage();
+    void handleLogin();
+    void handleLogout();
     void handleRoot();
     void handleGetStatus();
     void handleGetTopics();

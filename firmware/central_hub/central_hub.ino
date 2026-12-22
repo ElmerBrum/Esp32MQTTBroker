@@ -248,7 +248,11 @@ void setup() {
     mqttBroker.begin();
 
     // 5. Servidor Web + API REST (porta 80)
-    webServer = new WebServerService(HubLimits::WEB_SERVER_PORT, buildWebCallbacks());
+    webServer = new WebServerService(
+        HubLimits::WEB_SERVER_PORT,
+        buildWebCallbacks(),
+        HubAuthConfig::DEFAULT_USERNAME,
+        HubAuthConfig::DEFAULT_PASSWORD);
     webServer->begin();
 
     lastPageRotateMs = millis();

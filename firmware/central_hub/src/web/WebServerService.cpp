@@ -19,8 +19,13 @@ double bytesToRoundedMB(uint64_t bytes) {
 
 }  // namespace
 
-WebServerService::WebServerService(uint16_t port, WebServiceCallbacks callbacks)
-    : server_(port), callbacks_(std::move(callbacks)) {}
+WebServerService::WebServerService(uint16_t port,
+                                   WebServiceCallbacks callbacks,
+                                   const char* authUser,
+                                   const char* authPass)
+    : server_(port),
+      callbacks_(std::move(callbacks)),
+      authManager_(authUser, authPass) {}
 
 void WebServerService::begin() {
     if (started_) {
@@ -28,6 +33,8 @@ void WebServerService::begin() {
     }
 
     registerRoutes();
+    const char* headerKeys[] = {"Cookie"};
+    server_.collectHeaders(headerKeys, 1);
     server_.begin();
     started_ = true;
 }
@@ -41,6 +48,10 @@ void WebServerService::loop() {
 }
 
 void WebServerService::registerRoutes() {
+    server_.on("/login", HTTP_GET, [this]() { handleLoginPage(); });
+    server_.on("/api/login", HTTP_POST, [this]() { handleLogin(); });
+    server_.on("/api/logout", HTTP_POST, [this]() { handleLogout(); });
+
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
     server_.on("/api/topics", HTTP_GET, [this]() { handleGetTopics(); });
@@ -54,12 +65,93 @@ void WebServerService::registerRoutes() {
     server_.onNotFound([this]() { handleNotFound(); });
 }
 
+bool WebServerService::isRequestAuthenticated() {
+    if (!server_.hasHeader("Cookie")) {
+        return false;
+    }
+    return authManager_.isAuthenticated(server_.header("Cookie"));
+}
+
+bool WebServerService::requireApiAuth() {
+    if (isRequestAuthenticated()) {
+        return true;
+    }
+    sendJsonError(401, "Nao autenticado");
+    return false;
+}
+
+void WebServerService::handleLoginPage() {
+    if (isRequestAuthenticated()) {
+        server_.sendHeader("Location", "/");
+        server_.sendHeader("Cache-Control", "no-store");
+        server_.send(302, "text/plain", "");
+        return;
+    }
+
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send_P(200, "text/html; charset=utf-8", WebAssets::LOGIN_HTML);
+}
+
+void WebServerService::handleLogin() {
+    const String body = server_.arg("plain");
+    JsonDocument doc;
+    const DeserializationError parseErr = deserializeJson(doc, body);
+    if (parseErr) {
+        sendJsonError(400, "JSON invalido.");
+        return;
+    }
+
+    const String username = doc["username"] | "";
+    const String password = doc["password"] | "";
+    if (!authManager_.validateCredentials(username, password)) {
+        sendJsonError(401, "Usuario ou senha invalidos");
+        return;
+    }
+
+    const String token = authManager_.createSession();
+    String cookieHeader;
+    cookieHeader.reserve(128);
+    cookieHeader += HubAuthConfig::SESSION_COOKIE_NAME;
+    cookieHeader += '=';
+    cookieHeader += token;
+    cookieHeader += "; Path=/; HttpOnly; SameSite=Lax; Max-Age=";
+    cookieHeader += String(HubAuthConfig::SESSION_TTL_SECONDS);
+
+    server_.sendHeader("Set-Cookie", cookieHeader);
+    sendJsonString(200, "{\"ok\":true}");
+}
+
+void WebServerService::handleLogout() {
+    if (server_.hasHeader("Cookie")) {
+        authManager_.revokeSession(server_.header("Cookie"));
+    }
+
+    String cookieHeader;
+    cookieHeader.reserve(96);
+    cookieHeader += HubAuthConfig::SESSION_COOKIE_NAME;
+    cookieHeader += "=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+
+    server_.sendHeader("Set-Cookie", cookieHeader);
+    sendJsonString(200, "{\"ok\":true}");
+}
+
 void WebServerService::handleRoot() {
+    if (!isRequestAuthenticated()) {
+        server_.sendHeader("Location", "/login");
+        server_.sendHeader("Cache-Control", "no-store");
+        server_.send(302, "text/plain", "");
+        return;
+    }
+
     server_.sendHeader("Cache-Control", "no-cache");
     server_.send_P(200, "text/html; charset=utf-8", WebAssets::INDEX_HTML);
 }
 
 void WebServerService::handleGetStatus() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     const HubRuntimeStatus status = callbacks_.getStatus ? callbacks_.getStatus() : HubRuntimeStatus{};
 
     JsonDocument doc;
@@ -97,6 +189,10 @@ void WebServerService::handleGetStatus() {
 }
 
 void WebServerService::handleGetTopics() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     JsonDocument doc;
     JsonArray topicsArr = doc["topics"].to<JsonArray>();
 
@@ -127,12 +223,20 @@ void WebServerService::handleGetTopics() {
 }
 
 void WebServerService::handleGetLayout() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     const String layoutJson =
         callbacks_.getLayoutJson ? callbacks_.getLayoutJson() : String("{\"display\":{},\"widgets\":[]}");
     sendJsonString(200, layoutJson);
 }
 
 void WebServerService::handlePostLayout() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     if (!callbacks_.saveLayoutJson) {
         sendJsonError(503, "Servico de persistencia de layout indisponivel.");
         return;
@@ -155,6 +259,10 @@ void WebServerService::handlePostLayout() {
 }
 
 void WebServerService::handleGetLiveWidgets() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     const String layoutJson =
         callbacks_.getLayoutJson ? callbacks_.getLayoutJson() : String("{\"display\":{},\"widgets\":[]}");
 
@@ -214,6 +322,10 @@ void WebServerService::handleGetLiveWidgets() {
 }
 
 void WebServerService::handleGetHistory() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     const String topic = server_.arg("topic");
     if (topic.isEmpty()) {
         sendJsonError(400, "Parametro 'topic' e obrigatorio.");
@@ -270,6 +382,10 @@ void WebServerService::handleGetHistory() {
 }
 
 void WebServerService::handleExportCsv() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     const String topic = server_.arg("topic");
     if (topic.isEmpty()) {
         sendJsonError(400, "Parametro 'topic' e obrigatorio.");
@@ -298,6 +414,10 @@ void WebServerService::handleExportCsv() {
 }
 
 void WebServerService::handleSetBrightness() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     if (!callbacks_.setBrightness) {
         sendJsonError(503, "Controle de brilho indisponivel.");
         return;
@@ -338,6 +458,10 @@ void WebServerService::handleSetBrightness() {
 }
 
 void WebServerService::handleSetPage() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
     if (!callbacks_.setActivePage) {
         sendJsonError(503, "Controle de paginas indisponivel.");
         return;

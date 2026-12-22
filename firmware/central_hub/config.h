@@ -5,10 +5,18 @@
 #include <cstdint>
 
 namespace HubDeviceConfig {
-constexpr const char* FIRMWARE_VERSION = "1.0.1";
+constexpr const char* FIRMWARE_VERSION = "1.1.0";
 constexpr const char* BOARD_NAME = "JC4827W543 (ESP32-S3)";
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 }  // namespace HubDeviceConfig
+
+namespace HubAuthConfig {
+constexpr const char* DEFAULT_USERNAME = "admin";
+constexpr const char* DEFAULT_PASSWORD = "dogmeat";
+constexpr const char* SESSION_COOKIE_NAME = "hub_session";
+constexpr uint32_t SESSION_TTL_SECONDS = 86400;  // 24h
+constexpr size_t MAX_SESSIONS = 4;
+}  // namespace HubAuthConfig
 
 namespace DisplayPinConfig {
 // Guition JC4827W543 — Display 4.3" 480x272 NV3041A (QSPI, sem touch)

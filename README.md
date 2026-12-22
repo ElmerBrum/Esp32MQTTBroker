@@ -14,6 +14,23 @@ Projetada inicialmente para receber a telemetria da [`Controladora-de-umidade`](
 - **Dashboard Web Responsivo (`http://central.local`):** visualização ao vivo, editor visual de layout/widgets, inspetor de tópicos MQTT, gráficos históricos, exportação CSV e controle de brilho/página (ideal para a variante sem touch).
 - **Histórico Persistente no MicroSD:** gravação diária em `/history/YYYY-MM-DD.jsonl` e configuração em `/config/layout.json`, com fallback automático para LittleFS interno se não houver cartão inserido.
 - **Resiliência de Rede:** suporte a IP estático, mDNS (`central.local`), sincronização NTP (UTC-3 Brasília), reconexão automática de Wi-Fi e Access Point de emergência (`Central-Broker-Setup`).
+- **Segurança & Restauração no Boot:** página de login protegida por cookie de sessão (`HttpOnly`, padrão `admin` / `dogmeat`), restauração automática das últimas leituras no boot (`/config/last_state.json` + histórico SD) e correção de contraste/gamma com LUT de 256 bytes (custo zero por frame).
+
+---
+
+## Stack Tecnológica
+
+| Camada | Tecnologia / Biblioteca | Papel no Projeto |
+| :--- | :--- | :--- |
+| **Hardware** | **Guition JC4827W543N** (ESP32-S3, 240 MHz Dual-Core, 8 MB OPI PSRAM) | Controlador principal, Wi-Fi 2.4 GHz, display QSPI 4.3" (`480×272` NV3041A) e slot MicroSD (SPI) |
+| **Linguagem & SDK** | **C++17** / **Arduino SDK** (`esp32:esp32` Core 4.0+) | Firmware modularizado em Clean Code |
+| **Broker MQTT** | **PicoMQTT** (`1.3+`, `PicoMQTT::Server`) | Broker MQTT 3.1.1 embarcado na porta TCP `1883` com captura wildcard (`#`) |
+| **Gráficos & Display** | **GFX Library for Arduino** (`Arduino_GFX` 1.7+, `Arduino_ESP32QSPI`, `Arduino_NV3041A`, `Arduino_Canvas`) | Renderização sem *flicker* em PSRAM, PWM backlight (`ledcAttach`) e LUT Gamma 256B |
+| **Servidor Web & Rede** | `WebServer`, `WiFi`, `ESPmDNS`, `NTP (SNTP)` | API REST JSON/CSV, servidor HTTP `:80`, mDNS (`central.local`) e relógio UTC-3 |
+| **Frontend Web** | **HTML5 + CSS3 + JavaScript (Vanilla ES6 + Canvas 2D)** em `PROGMEM` | SPA dark-mode 100% offline (sem CDN), editor visual de tela e gráficos de histórico |
+| **Serialização** | **ArduinoJson** (`v7`) | Parse de telemetria, autodescoberta de campos JSON e persistência de layout/estado |
+| **Armazenamento** | **MicroSD FAT32** (`SD` SPI) + **LittleFS** (fallback) | Histórico diário em JSON Lines (`/history/YYYY-MM-DD.jsonl`), `/config/layout.json` e `/config/last_state.json` |
+| **Build & Automação** | **Arduino CLI**, **Bash (WSL2/Linux)**, **PowerShell**, **usbipd-win**, **Git** | Compilação, gravação (`esptool`), monitor serial e versionamento |
 
 ---
 

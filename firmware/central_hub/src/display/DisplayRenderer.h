@@ -78,7 +78,7 @@ private:
     static String truncateForWidth(const String& text, int16_t maxWidthPx, uint8_t textSize);
     static String formatNumericValue(float value, uint8_t decimals);
     static String formatAgeShort(uint32_t ageSeconds);
-    static String formatLastPubDateTime(uint32_t epochSec, uint32_t ageSeconds, bool includePrefix);
+    static String formatLastPubDateTime(uint32_t epochSec, uint32_t ageSeconds);
     static int16_t measureTextWidth(const String& text, uint8_t textSize);
     static void drawCenteredText(
         Arduino_GFX& gfx,

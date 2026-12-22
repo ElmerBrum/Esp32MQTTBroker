@@ -764,15 +764,12 @@ void DisplayRenderer::drawCard(
         }
     }
 
-    // Rodape do card: exibe data/hora da ultima publicacao recebida (ex.: "22/12 18:55")
+    // Rodape do card: exibe data/hora da ultima publicacao centralizada (ex.: "22/12 18:55")
     if (showFooterMeta) {
-        const String footerText = formatLastPubDateTime(card.lastSeenEpoch, card.ageSeconds, w >= 200);
+        const String footerText = formatLastPubDateTime(card.lastSeenEpoch, card.ageSeconds);
         const uint16_t footerColor = card.isStale ? palette_.statusWarn : palette_.textMuted;
         const String fittedFooter = truncateForWidth(footerText, bodyW, 1);
-        gfx.setTextSize(1);
-        gfx.setTextColor(footerColor);
-        gfx.setCursor(innerLeft, y + h - 13);
-        gfx.print(fittedFooter);
+        drawCenteredText(gfx, fittedFooter, bodyCenterX, y + h - 13, 1, footerColor);
     }
 }
 
@@ -992,19 +989,18 @@ String DisplayRenderer::formatAgeShort(uint32_t ageSeconds) {
 
 String DisplayRenderer::formatLastPubDateTime(
     uint32_t epochSec,
-    uint32_t ageSeconds,
-    bool includePrefix) {
+    uint32_t ageSeconds) {
     constexpr uint32_t MIN_VALID_EPOCH = 1700000000UL;
     if (epochSec >= MIN_VALID_EPOCH) {
         const time_t localEpoch =
             static_cast<time_t>(epochSec) + static_cast<time_t>(HubLimits::GMT_OFFSET_SEC);
         struct tm tmLocal {};
         if (gmtime_r(&localEpoch, &tmLocal) != nullptr) {
-            char buf[24];
+            char buf[20];
             std::snprintf(
                 buf,
                 sizeof(buf),
-                includePrefix ? "Ult: %02d/%02d %02d:%02d" : "%02d/%02d %02d:%02d",
+                "%02d/%02d %02d:%02d",
                 tmLocal.tm_mday,
                 tmLocal.tm_mon + 1,
                 tmLocal.tm_hour,
@@ -1014,9 +1010,9 @@ String DisplayRenderer::formatLastPubDateTime(
     }
 
     if (ageSeconds == 0) {
-        return includePrefix ? "Ult: agora" : "agora";
+        return "agora";
     }
-    return (includePrefix ? "Ult: ha " : "ha ") + formatAgeShort(ageSeconds);
+    return "ha " + formatAgeShort(ageSeconds);
 }
 
 int16_t DisplayRenderer::measureTextWidth(const String& text, uint8_t textSize) {

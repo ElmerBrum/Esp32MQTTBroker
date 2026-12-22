@@ -222,6 +222,79 @@ bool StorageManager::writeConfigFile(const char* path, const String& content) {
     return wroteLittleFs || wroteSd;
 }
 
+bool StorageManager::saveLastState(const String& jsonContent) {
+    // Prefere gravar apenas no MicroSD quando montado para poupar a flash interna do ESP32-S3
+    if (sdMounted_) {
+        return writeTextFile(SD, StoragePaths::LAST_STATE_FILE, jsonContent);
+    }
+    if (littleFsMounted_) {
+        return writeTextFile(LittleFS, StoragePaths::LAST_STATE_FILE, jsonContent);
+    }
+    return false;
+}
+
+bool StorageManager::loadLastState(String& outJson) const {
+    return readConfigFile(StoragePaths::LAST_STATE_FILE, outJson);
+}
+
+size_t StorageManager::restoreLatestFromHistory(
+    const std::function<void(const String& topic, const String& payload, uint32_t epochSec)>& onRecord) const {
+    if (!sdMounted_ || !onRecord) {
+        return 0;
+    }
+
+    const std::vector<String> files = listHistoryFiles();
+    if (files.empty()) {
+        return 0;
+    }
+
+    // Percorre os 2 arquivos diarios mais recentes (mais recente por ultimo)
+    const size_t startIdx = (files.size() > 2U) ? (files.size() - 2U) : 0U;
+    size_t restoredLines = 0;
+
+    for (size_t idx = startIdx; idx < files.size(); ++idx) {
+        const String fullPath = String(StoragePaths::HISTORY_DIR) + "/" + files[idx];
+        File file = SD.open(fullPath, FILE_READ);
+        if (!file) {
+            continue;
+        }
+
+        while (file.available()) {
+            String line = file.readStringUntil('\n');
+            line.trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+
+            JsonDocument lineDoc;
+            if (deserializeJson(lineDoc, line) != DeserializationError::Ok) {
+                continue;
+            }
+
+            const char* topicCstr = lineDoc["t"] | "";
+            if (topicCstr[0] == '\0') {
+                continue;
+            }
+
+            const uint32_t ts = lineDoc["ts"] | 0U;
+            String payloadStr;
+            JsonVariantConst payloadField = lineDoc["p"];
+            if (payloadField.is<const char*>()) {
+                payloadStr = payloadField.as<const char*>();
+            } else if (!payloadField.isNull()) {
+                serializeJson(payloadField, payloadStr);
+            }
+
+            onRecord(String(topicCstr), payloadStr, ts);
+            ++restoredLines;
+        }
+
+        file.close();
+    }
+
+    return restoredLines;
+}
+
 bool StorageManager::appendHistoryRecord(const String& topic, const String& payload, uint32_t epochSec) {
     if (!sdMounted_ || topic.isEmpty()) {
         return false;

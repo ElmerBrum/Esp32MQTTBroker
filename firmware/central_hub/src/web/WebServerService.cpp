@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <cmath>
 #include <cstdlib>
+#include <time.h>
 #include <utility>
 
 #include "WebAssets.h"
@@ -211,7 +212,15 @@ void WebServerService::handleGetTopics() {
             }
 
             item["lastSeenEpoch"] = snapshot.lastSeenEpoch;
-            item["ageSeconds"] = computeAgeSeconds(snapshot.lastSeenMillis, nowMillis);
+            const time_t nowEpochRaw = time(nullptr);
+            const uint32_t nowEpoch = (nowEpochRaw >= 1700000000) ? static_cast<uint32_t>(nowEpochRaw) : 0U;
+            const uint32_t ageSec =
+                (nowEpoch >= 1700000000U && snapshot.lastSeenEpoch >= 1700000000U)
+                    ? ((nowEpoch >= snapshot.lastSeenEpoch) ? (nowEpoch - snapshot.lastSeenEpoch) : 0U)
+                    : ((snapshot.lastSeenMillis == 0 && snapshot.lastSeenEpoch >= 1700000000U)
+                           ? 0U
+                           : computeAgeSeconds(snapshot.lastSeenMillis, nowMillis));
+            item["ageSeconds"] = ageSec;
             item["messageCount"] = snapshot.messageCount;
         }
     }
@@ -292,7 +301,15 @@ void WebServerService::handleGetLiveWidgets() {
             if (topicsPtr != nullptr && !topic.isEmpty()) {
                 const TopicSnapshot* snapshot = findTopicSnapshot(*topicsPtr, topic);
                 if (snapshot != nullptr) {
-                    ageSeconds = computeAgeSeconds(snapshot->lastSeenMillis, nowMillis);
+                    const time_t nowEpochRaw = time(nullptr);
+                    const uint32_t nowEpoch =
+                        (nowEpochRaw >= 1700000000) ? static_cast<uint32_t>(nowEpochRaw) : 0U;
+                    ageSeconds =
+                        (nowEpoch >= 1700000000U && snapshot->lastSeenEpoch >= 1700000000U)
+                            ? ((nowEpoch >= snapshot->lastSeenEpoch) ? (nowEpoch - snapshot->lastSeenEpoch) : 0U)
+                            : ((snapshot->lastSeenMillis == 0 && snapshot->lastSeenEpoch >= 1700000000U)
+                                   ? 0U
+                                   : computeAgeSeconds(snapshot->lastSeenMillis, nowMillis));
                     isStale = !extracted.found || (ageSeconds >= HubLimits::STALE_READING_SECONDS);
                 }
             }

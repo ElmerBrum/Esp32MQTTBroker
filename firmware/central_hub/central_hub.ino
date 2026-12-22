@@ -55,6 +55,8 @@ uint8_t activePage = 0;
 uint32_t lastDisplayRenderMs = 0;
 uint32_t lastPageRotateMs = 0;
 bool displayDirty = true;
+bool lastStateDirty = false;
+uint32_t lastStateDirtySinceMs = 0;
 
 uint8_t clampActivePage(uint8_t requestedPage) {
     const uint8_t totalPages = configStore.getTotalScreenPages();
@@ -83,6 +85,7 @@ std::vector<ScreenCardData> buildCurrentPageCards() {
     std::vector<ScreenCardData> cards;
     const HubLayoutConfig& layout = configStore.getLayout();
     const uint32_t nowMs = millis();
+    const uint32_t currentEpoch = networkManager.getCurrentEpoch();
 
     for (const WidgetConfig& widget : layout.widgets) {
         if (!widget.showOnScreen || widget.page != activePage) {
@@ -95,14 +98,51 @@ std::vector<ScreenCardData> buildCurrentPageCards() {
 
         const TopicSnapshot* snapshot = sensorRegistry.findTopic(widget.topic);
         if (snapshot != nullptr) {
-            card.ageSeconds = static_cast<uint32_t>(nowMs - snapshot->lastSeenMillis) / 1000UL;
-            card.isStale = sensorRegistry.isStale(widget.topic, HubLimits::STALE_READING_SECONDS);
+            card.lastSeenEpoch = snapshot->lastSeenEpoch;
+            card.ageSeconds = SensorRegistry::computeAgeSeconds(*snapshot, currentEpoch, nowMs);
+            card.isStale =
+                sensorRegistry.isStale(widget.topic, HubLimits::STALE_READING_SECONDS, currentEpoch);
         }
 
         cards.push_back(card);
     }
 
     return cards;
+}
+
+void restoreLastReadingsOnBoot() {
+    String savedStateJson;
+    if (storageManager.loadLastState(savedStateJson)) {
+        const size_t restored = sensorRegistry.loadSnapshotsFromJson(savedStateJson);
+        if (restored > 0) {
+            Serial.printf("[Storage] Restauradas %u leituras de %s.\n",
+                          static_cast<unsigned int>(restored),
+                          StoragePaths::LAST_STATE_FILE);
+            return;
+        }
+    }
+
+    // Fallback: se ainda nao existe last_state.json, carrega do historico diario mais recente no SD
+    const size_t scannedLines = storageManager.restoreLatestFromHistory(
+        [](const String& topic, const String& payload, uint32_t epochSec) {
+            sensorRegistry.restoreSnapshot(topic, payload, epochSec);
+        });
+    if (scannedLines > 0) {
+        storageManager.saveLastState(sensorRegistry.serializeSnapshotsJson());
+        Serial.printf("[Storage] Restauradas %u leituras a partir do historico SD.\n",
+                      static_cast<unsigned int>(sensorRegistry.getAllTopics().size()));
+    }
+}
+
+void flushLastStateIfNeeded() {
+    if (!lastStateDirty) {
+        return;
+    }
+    if (static_cast<uint32_t>(millis() - lastStateDirtySinceMs) < HubLimits::STATE_SAVE_DEBOUNCE_MS) {
+        return;
+    }
+    storageManager.saveLastState(sensorRegistry.serializeSnapshotsJson());
+    lastStateDirty = false;
 }
 
 void updateDisplayIfNeeded() {
@@ -223,9 +263,10 @@ void setup() {
                   HubDeviceConfig::BOARD_NAME,
                   HubDeviceConfig::FIRMWARE_VERSION);
 
-    // 1. Storage (LittleFS + MicroSD) e configuracao de layout
+    // 1. Storage (LittleFS + MicroSD), configuracao de layout e restauracao das ultimas leituras
     storageManager.begin();
     configStore.load();
+    restoreLastReadingsOnBoot();
 
     // 2. Display QSPI 480x272 (NV3041A)
     const DisplaySettings& initialDisplay = configStore.getLayout().display;
@@ -250,6 +291,8 @@ void setup() {
     mqttBroker.setOnMessageCallback(
         [](const String& topic, const String& payload, uint32_t epochSec) {
             storageManager.appendHistoryRecord(topic, payload, epochSec);
+            lastStateDirty = true;
+            lastStateDirtySinceMs = millis();
             displayDirty = true;
         });
     mqttBroker.begin();
@@ -278,5 +321,6 @@ void loop() {
     if (webServer != nullptr) {
         webServer->loop();
     }
+    flushLastStateIfNeeded();
     updateDisplayIfNeeded();
 }

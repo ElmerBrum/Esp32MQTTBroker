@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace HubDeviceConfig {
-constexpr const char* FIRMWARE_VERSION = "1.2.0";
+constexpr const char* FIRMWARE_VERSION = "1.3.0";
 constexpr const char* BOARD_NAME = "JC4827W543 (ESP32-S3)";
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 }  // namespace HubDeviceConfig
@@ -58,6 +58,7 @@ constexpr uint16_t WEB_SERVER_PORT = 80;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 constexpr uint32_t WIFI_RECONNECT_INTERVAL_MS = 30000;
 constexpr uint32_t DISPLAY_REFRESH_INTERVAL_MS = 1000;
+constexpr uint32_t STATE_SAVE_DEBOUNCE_MS = 5000;
 constexpr uint32_t STALE_READING_SECONDS = 900;  // 15 min sem atualizacao marca como antigo
 
 // Horario NTP (padrao Brasilia UTC-3)
@@ -70,5 +71,6 @@ constexpr int DAYLIGHT_OFFSET_SEC = 0;
 namespace StoragePaths {
 constexpr const char* CONFIG_DIR = "/config";
 constexpr const char* LAYOUT_FILE = "/config/layout.json";
+constexpr const char* LAST_STATE_FILE = "/config/last_state.json";
 constexpr const char* HISTORY_DIR = "/history";
 }  // namespace StoragePaths

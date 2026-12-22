@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <time.h>
 
 #include "../../config.h"
 
@@ -608,10 +609,10 @@ void DisplayRenderer::drawCard(
     gfx.setCursor(innerLeft, y + 9);
     gfx.print(fittedTitle);
 
-    // Value area bounds
+    // Value area bounds (sempre reserva 18px no rodape quando ha leitura para exibir data/hora da ultima pub)
     const int16_t bodyTop = static_cast<int16_t>(y + (titleSize == 2 ? 32 : 24));
-    const bool showFooterMeta = (h >= 170) || (isAlert && card.isStale);
-    const int16_t bodyBottom = static_cast<int16_t>(y + h - (showFooterMeta ? 22 : 8));
+    const bool showFooterMeta = card.value.found;
+    const int16_t bodyBottom = static_cast<int16_t>(y + h - (showFooterMeta ? 19 : 8));
     const int16_t bodyH = static_cast<int16_t>(bodyBottom - bodyTop);
     const int16_t bodyCenterX = static_cast<int16_t>(innerLeft + ((innerRight - innerLeft) / 2));
     const int16_t bodyW = static_cast<int16_t>(innerRight - innerLeft);
@@ -763,23 +764,14 @@ void DisplayRenderer::drawCard(
         }
     }
 
-    // Optional subtle footer metadata on tall cards or alert+stale cards
+    // Rodape do card: exibe data/hora da ultima publicacao recebida (ex.: "22/12 18:55")
     if (showFooterMeta) {
-        String footerText;
-        uint16_t footerColor = palette_.textMuted;
-        if (isAlert && card.isStale) {
-            footerText = "Leitura antiga (" + formatAgeShort(card.ageSeconds) + ")";
-            footerColor = palette_.statusWarn;
-        } else {
-            footerText = sanitizeAscii(card.config.topic);
-            if (!card.config.jsonPath.isEmpty()) {
-                footerText += " -> " + sanitizeAscii(card.config.jsonPath);
-            }
-        }
+        const String footerText = formatLastPubDateTime(card.lastSeenEpoch, card.ageSeconds, w >= 200);
+        const uint16_t footerColor = card.isStale ? palette_.statusWarn : palette_.textMuted;
         const String fittedFooter = truncateForWidth(footerText, bodyW, 1);
         gfx.setTextSize(1);
         gfx.setTextColor(footerColor);
-        gfx.setCursor(innerLeft, y + h - 14);
+        gfx.setCursor(innerLeft, y + h - 13);
         gfx.print(fittedFooter);
     }
 }
@@ -996,6 +988,35 @@ String DisplayRenderer::formatAgeShort(uint32_t ageSeconds) {
         return String(ageSeconds / 3600) + "h";
     }
     return String(ageSeconds / 86400) + "d";
+}
+
+String DisplayRenderer::formatLastPubDateTime(
+    uint32_t epochSec,
+    uint32_t ageSeconds,
+    bool includePrefix) {
+    constexpr uint32_t MIN_VALID_EPOCH = 1700000000UL;
+    if (epochSec >= MIN_VALID_EPOCH) {
+        const time_t localEpoch =
+            static_cast<time_t>(epochSec) + static_cast<time_t>(HubLimits::GMT_OFFSET_SEC);
+        struct tm tmLocal {};
+        if (gmtime_r(&localEpoch, &tmLocal) != nullptr) {
+            char buf[24];
+            std::snprintf(
+                buf,
+                sizeof(buf),
+                includePrefix ? "Ult: %02d/%02d %02d:%02d" : "%02d/%02d %02d:%02d",
+                tmLocal.tm_mday,
+                tmLocal.tm_mon + 1,
+                tmLocal.tm_hour,
+                tmLocal.tm_min);
+            return String(buf);
+        }
+    }
+
+    if (ageSeconds == 0) {
+        return includePrefix ? "Ult: agora" : "agora";
+    }
+    return (includePrefix ? "Ult: ha " : "ha ") + formatAgeShort(ageSeconds);
 }
 
 int16_t DisplayRenderer::measureTextWidth(const String& text, uint8_t textSize) {

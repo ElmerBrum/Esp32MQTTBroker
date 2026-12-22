@@ -93,6 +93,29 @@ void SensorRegistry::recordMessage(const String& topic,
     discoverJsonFields(safePayload, snapshot.discoveredFields);
 }
 
+void SensorRegistry::restoreSnapshot(const String& topic,
+                                     const String& payload,
+                                     uint32_t epochSec,
+                                     uint32_t messageCount) {
+    if (topic.isEmpty()) {
+        return;
+    }
+
+    const uint32_t nowMs = millis();
+    const String safePayload = (payload.length() > HubLimits::MAX_PAYLOAD_BYTES)
+                                   ? payload.substring(0, HubLimits::MAX_PAYLOAD_BYTES)
+                                   : payload;
+
+    TopicSnapshot& snapshot = findOrCreateTopic(topic, nowMs);
+    snapshot.rawPayload = safePayload;
+    snapshot.lastSeenMillis = 0;  // Restaurado de boot anterior; idade usa lastSeenEpoch
+    snapshot.lastSeenEpoch = epochSec;
+    snapshot.messageCount = (messageCount > 0) ? messageCount : 1;
+
+    snapshot.discoveredFields.clear();
+    discoverJsonFields(safePayload, snapshot.discoveredFields);
+}
+
 ExtractedValue SensorRegistry::extractValue(const String& topic,
                                             const String& jsonPath) const {
     const TopicSnapshot* snapshot = findTopic(topic);
@@ -214,7 +237,9 @@ uint32_t SensorRegistry::getTotalMessageCount() const {
     return totalMessageCount_;
 }
 
-bool SensorRegistry::isStale(const String& topic, uint32_t staleSeconds) const {
+bool SensorRegistry::isStale(const String& topic,
+                             uint32_t staleSeconds,
+                             uint32_t currentEpoch) const {
     const TopicSnapshot* snapshot = findTopic(topic);
     if (snapshot == nullptr) {
         return true;
@@ -224,9 +249,78 @@ bool SensorRegistry::isStale(const String& topic, uint32_t staleSeconds) const {
         return false;
     }
 
-    const uint32_t elapsedMs = millis() - snapshot->lastSeenMillis;
-    const uint64_t thresholdMs = static_cast<uint64_t>(staleSeconds) * 1000ULL;
-    return static_cast<uint64_t>(elapsedMs) >= thresholdMs;
+    const uint32_t ageSec = computeAgeSeconds(*snapshot, currentEpoch, millis());
+    return ageSec >= staleSeconds;
+}
+
+uint32_t SensorRegistry::computeAgeSeconds(const TopicSnapshot& snapshot,
+                                           uint32_t currentEpoch,
+                                           uint32_t nowMillis) {
+    constexpr uint32_t MIN_VALID_EPOCH = 1700000000UL;
+    if (currentEpoch >= MIN_VALID_EPOCH && snapshot.lastSeenEpoch >= MIN_VALID_EPOCH) {
+        return (currentEpoch >= snapshot.lastSeenEpoch)
+                   ? (currentEpoch - snapshot.lastSeenEpoch)
+                   : 0U;
+    }
+
+    if (snapshot.lastSeenMillis == 0 && snapshot.lastSeenEpoch >= MIN_VALID_EPOCH) {
+        return 0U;
+    }
+
+    return static_cast<uint32_t>(nowMillis - snapshot.lastSeenMillis) / 1000UL;
+}
+
+String SensorRegistry::serializeSnapshotsJson() const {
+    JsonDocument doc;
+    JsonArray arr = doc["topics"].to<JsonArray>();
+
+    for (const TopicSnapshot& entry : topics_) {
+        JsonObject item = arr.add<JsonObject>();
+        item["t"] = entry.topic;
+        item["p"] = entry.rawPayload;
+        item["ts"] = entry.lastSeenEpoch;
+        item["n"] = entry.messageCount;
+    }
+
+    String out;
+    out.reserve(512 + topics_.size() * 128);
+    serializeJson(doc, out);
+    return out;
+}
+
+size_t SensorRegistry::loadSnapshotsFromJson(const String& jsonContent) {
+    if (jsonContent.isEmpty()) {
+        return 0;
+    }
+
+    JsonDocument doc;
+    if (deserializeJson(doc, jsonContent) != DeserializationError::Ok) {
+        return 0;
+    }
+
+    if (!doc["topics"].is<JsonArrayConst>()) {
+        return 0;
+    }
+
+    size_t loaded = 0;
+    for (JsonVariantConst itemVar : doc["topics"].as<JsonArrayConst>()) {
+        if (!itemVar.is<JsonObjectConst>()) {
+            continue;
+        }
+        JsonObjectConst item = itemVar.as<JsonObjectConst>();
+        const char* topicCstr = item["t"] | "";
+        const char* payloadCstr = item["p"] | "";
+        const uint32_t ts = item["ts"] | 0U;
+        const uint32_t count = item["n"] | 1U;
+
+        if (topicCstr[0] == '\0') {
+            continue;
+        }
+        restoreSnapshot(String(topicCstr), String(payloadCstr), ts, count);
+        ++loaded;
+    }
+
+    return loaded;
 }
 
 TopicSnapshot& SensorRegistry::findOrCreateTopic(const String& topic, uint32_t nowMs) {

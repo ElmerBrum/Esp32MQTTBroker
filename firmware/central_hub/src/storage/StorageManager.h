@@ -5,6 +5,7 @@
 #include <SPI.h>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "../models/HubModels.h"
@@ -18,6 +19,11 @@ public:
 
     bool readConfigFile(const char* path, String& outContent) const;
     bool writeConfigFile(const char* path, const String& content);
+
+    bool saveLastState(const String& jsonContent);
+    bool loadLastState(String& outJson) const;
+    size_t restoreLatestFromHistory(
+        const std::function<void(const String& topic, const String& payload, uint32_t epochSec)>& onRecord) const;
 
     bool appendHistoryRecord(const String& topic, const String& payload, uint32_t epochSec);
     std::vector<HistoryPoint> queryHistory(

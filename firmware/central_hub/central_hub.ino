@@ -83,15 +83,12 @@ HubRuntimeStatus buildRuntimeStatus() {
 
 std::vector<ScreenCardData> buildCurrentPageCards() {
     std::vector<ScreenCardData> cards;
-    const HubLayoutConfig& layout = configStore.getLayout();
     const uint32_t nowMs = millis();
     const uint32_t currentEpoch = networkManager.getCurrentEpoch();
+    const std::vector<WidgetConfig> pageWidgets = configStore.getWidgetsForScreenPage(activePage);
+    cards.reserve(pageWidgets.size());
 
-    for (const WidgetConfig& widget : layout.widgets) {
-        if (!widget.showOnScreen || widget.page != activePage) {
-            continue;
-        }
-
+    for (const WidgetConfig& widget : pageWidgets) {
         ScreenCardData card{};
         card.config = widget;
         card.value = sensorRegistry.extractValue(widget.topic, widget.jsonPath);

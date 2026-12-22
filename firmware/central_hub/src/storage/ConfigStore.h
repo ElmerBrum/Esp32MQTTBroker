@@ -19,6 +19,7 @@ public:
 
     bool setBrightness(uint8_t brightnessPct);
     uint8_t getTotalScreenPages() const;
+    std::vector<WidgetConfig> getWidgetsForScreenPage(uint8_t screenPage) const;
 
 private:
     bool parseFromJson(const String& jsonBody, HubLayoutConfig& outLayout, String& outError) const;

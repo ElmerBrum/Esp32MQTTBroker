@@ -111,23 +111,93 @@ bool ConfigStore::setBrightness(uint8_t brightnessPct) {
 }
 
 uint8_t ConfigStore::getTotalScreenPages() const {
-    bool foundScreenWidget = false;
-    uint8_t maxPage = 0;
+    const size_t slotsPerPage = std::max<size_t>(
+        1U,
+        static_cast<size_t>(layout_.display.gridCols) *
+            static_cast<size_t>(layout_.display.gridRows));
 
+    // Agrupa widgets visiveis na tela por pagina explicita (0..15) e fatia automaticamente
+    // caso um grupo tenha mais widgets do que slotsPerPage (ex.: 4 widgets em grade 1x2 = 2 paginas).
+    std::vector<uint8_t> explicitPages;
     for (const WidgetConfig& widget : layout_.widgets) {
         if (!widget.showOnScreen) {
             continue;
         }
-        if (!foundScreenWidget || widget.page > maxPage) {
-            maxPage = widget.page;
-            foundScreenWidget = true;
+        if (std::find(explicitPages.begin(), explicitPages.end(), widget.page) == explicitPages.end()) {
+            explicitPages.push_back(widget.page);
         }
     }
 
-    if (!foundScreenWidget) {
+    if (explicitPages.empty()) {
         return 1;
     }
-    return (maxPage >= 254) ? 255 : static_cast<uint8_t>(maxPage + 1);
+
+    std::sort(explicitPages.begin(), explicitPages.end());
+
+    size_t totalPages = 0;
+    for (uint8_t explicitPage : explicitPages) {
+        size_t countInPage = 0;
+        for (const WidgetConfig& widget : layout_.widgets) {
+            if (widget.showOnScreen && widget.page == explicitPage) {
+                ++countInPage;
+            }
+        }
+        totalPages += (countInPage + slotsPerPage - 1U) / slotsPerPage;
+    }
+
+    if (totalPages == 0) {
+        return 1;
+    }
+    return (totalPages > 255U) ? 255 : static_cast<uint8_t>(totalPages);
+}
+
+std::vector<WidgetConfig> ConfigStore::getWidgetsForScreenPage(uint8_t screenPage) const {
+    std::vector<WidgetConfig> result;
+    const size_t slotsPerPage = std::max<size_t>(
+        1U,
+        static_cast<size_t>(layout_.display.gridCols) *
+            static_cast<size_t>(layout_.display.gridRows));
+
+    std::vector<uint8_t> explicitPages;
+    for (const WidgetConfig& widget : layout_.widgets) {
+        if (!widget.showOnScreen) {
+            continue;
+        }
+        if (std::find(explicitPages.begin(), explicitPages.end(), widget.page) == explicitPages.end()) {
+            explicitPages.push_back(widget.page);
+        }
+    }
+
+    if (explicitPages.empty()) {
+        return result;
+    }
+
+    std::sort(explicitPages.begin(), explicitPages.end());
+
+    size_t pageCursor = 0;
+    for (uint8_t explicitPage : explicitPages) {
+        std::vector<const WidgetConfig*> group;
+        for (const WidgetConfig& widget : layout_.widgets) {
+            if (widget.showOnScreen && widget.page == explicitPage) {
+                group.push_back(&widget);
+            }
+        }
+
+        const size_t chunks = (group.size() + slotsPerPage - 1U) / slotsPerPage;
+        if (screenPage < pageCursor + chunks) {
+            const size_t chunkIdx = screenPage - pageCursor;
+            const size_t start = chunkIdx * slotsPerPage;
+            const size_t end = std::min<size_t>(start + slotsPerPage, group.size());
+            result.reserve(end - start);
+            for (size_t i = start; i < end; ++i) {
+                result.push_back(*group[i]);
+            }
+            return result;
+        }
+        pageCursor += chunks;
+    }
+
+    return result;
 }
 
 bool ConfigStore::parseFromJson(

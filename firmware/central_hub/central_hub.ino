@@ -1,0 +1,271 @@
+#include <Arduino.h>
+#include <cstring>
+#include <vector>
+
+#include "config.h"
+
+#if !__has_include("secrets.h")
+#error "Arquivo 'secrets.h' nao encontrado! Copie 'secrets.h.example' para 'secrets.h' e preencha suas credenciais Wi-Fi."
+#endif
+#include "secrets.h"
+
+#include "src/broker/MqttBrokerService.h"
+#include "src/broker/HubNetworkManager.h"
+#include "src/broker/SensorRegistry.h"
+#include "src/display/DisplayDriver.h"
+#include "src/display/DisplayRenderer.h"
+#include "src/models/HubModels.h"
+#include "src/storage/ConfigStore.h"
+#include "src/storage/StorageManager.h"
+#include "src/web/WebServerService.h"
+
+namespace {
+NetworkCredentials buildNetworkCredentials() {
+    NetworkCredentials creds{};
+    creds.ssid = HubSecrets::WIFI_SSID;
+    creds.password = HubSecrets::WIFI_PASSWORD;
+    creds.mdnsHostname = HubSecrets::MDNS_HOSTNAME;
+    creds.useStaticIp = HubSecrets::USE_STATIC_IP;
+    std::memcpy(creds.staticIp, HubSecrets::STATIC_IP, sizeof(creds.staticIp));
+    std::memcpy(creds.gatewayIp, HubSecrets::GATEWAY_IP, sizeof(creds.gatewayIp));
+    std::memcpy(creds.subnetMask, HubSecrets::SUBNET_MASK, sizeof(creds.subnetMask));
+    std::memcpy(creds.dnsIp, HubSecrets::DNS_IP, sizeof(creds.dnsIp));
+    creds.fallbackApSsid = HubSecrets::FALLBACK_AP_SSID;
+    creds.fallbackApPassword = HubSecrets::FALLBACK_AP_PASSWORD;
+    return creds;
+}
+
+BrokerCredentials buildBrokerCredentials() {
+    BrokerCredentials creds{};
+    creds.username = HubSecrets::MQTT_USERNAME;
+    creds.password = HubSecrets::MQTT_PASSWORD;
+    return creds;
+}
+
+StorageManager storageManager;
+ConfigStore configStore(storageManager);
+HubNetworkManager networkManager(buildNetworkCredentials());
+SensorRegistry sensorRegistry;
+MqttBrokerService mqttBroker(sensorRegistry, networkManager, buildBrokerCredentials());
+DisplayDriver displayDriver;
+DisplayRenderer displayRenderer(displayDriver);
+WebServerService* webServer = nullptr;
+
+uint8_t activePage = 0;
+uint32_t lastDisplayRenderMs = 0;
+uint32_t lastPageRotateMs = 0;
+bool displayDirty = true;
+
+uint8_t clampActivePage(uint8_t requestedPage) {
+    const uint8_t totalPages = configStore.getTotalScreenPages();
+    if (totalPages == 0) {
+        return 0;
+    }
+    return requestedPage >= totalPages ? static_cast<uint8_t>(totalPages - 1) : requestedPage;
+}
+
+HubRuntimeStatus buildRuntimeStatus() {
+    HubRuntimeStatus status{};
+    status.network = networkManager.getInfo();
+    status.storage = storageManager.getInfo();
+    status.uptimeSeconds = millis() / 1000UL;
+    status.freeHeapBytes = ESP.getFreeHeap();
+    status.freePsramBytes = ESP.getFreePsram();
+    status.totalMqttMessages = sensorRegistry.getTotalMessageCount();
+    status.trackedTopicCount = sensorRegistry.getAllTopics().size();
+    status.totalPages = configStore.getTotalScreenPages();
+    activePage = clampActivePage(activePage);
+    status.activePage = activePage;
+    return status;
+}
+
+std::vector<ScreenCardData> buildCurrentPageCards() {
+    std::vector<ScreenCardData> cards;
+    const HubLayoutConfig& layout = configStore.getLayout();
+    const uint32_t nowMs = millis();
+
+    for (const WidgetConfig& widget : layout.widgets) {
+        if (!widget.showOnScreen || widget.page != activePage) {
+            continue;
+        }
+
+        ScreenCardData card{};
+        card.config = widget;
+        card.value = sensorRegistry.extractValue(widget.topic, widget.jsonPath);
+
+        const TopicSnapshot* snapshot = sensorRegistry.findTopic(widget.topic);
+        if (snapshot != nullptr) {
+            card.ageSeconds = static_cast<uint32_t>(nowMs - snapshot->lastSeenMillis) / 1000UL;
+            card.isStale = sensorRegistry.isStale(widget.topic, HubLimits::STALE_READING_SECONDS);
+        }
+
+        cards.push_back(card);
+    }
+
+    return cards;
+}
+
+void updateDisplayIfNeeded() {
+    const uint32_t nowMs = millis();
+    const DisplaySettings& displaySettings = configStore.getLayout().display;
+    const uint8_t totalPages = configStore.getTotalScreenPages();
+
+    if (totalPages > 1 && displaySettings.pageRotateSeconds > 0) {
+        const uint32_t rotateIntervalMs =
+            static_cast<uint32_t>(displaySettings.pageRotateSeconds) * 1000UL;
+        if (static_cast<uint32_t>(nowMs - lastPageRotateMs) >= rotateIntervalMs) {
+            activePage = static_cast<uint8_t>((activePage + 1) % totalPages);
+            lastPageRotateMs = nowMs;
+            displayDirty = true;
+        }
+    }
+
+    const bool periodicDue =
+        static_cast<uint32_t>(nowMs - lastDisplayRenderMs) >= HubLimits::DISPLAY_REFRESH_INTERVAL_MS;
+
+    if (!displayDirty && !periodicDue) {
+        return;
+    }
+
+    const HubRuntimeStatus status = buildRuntimeStatus();
+    const std::vector<ScreenCardData> pageCards = buildCurrentPageCards();
+    displayRenderer.renderDashboard(
+        displaySettings,
+        status,
+        networkManager.getFormattedTime(),
+        pageCards);
+
+    lastDisplayRenderMs = nowMs;
+    displayDirty = false;
+}
+
+WebServiceCallbacks buildWebCallbacks() {
+    WebServiceCallbacks callbacks{};
+
+    callbacks.getStatus = []() -> HubRuntimeStatus {
+        return buildRuntimeStatus();
+    };
+
+    callbacks.getLayoutJson = []() -> String {
+        return configStore.toJson();
+    };
+
+    callbacks.saveLayoutJson = [](const String& body, String& outError) -> bool {
+        const uint8_t previousRotation = configStore.getLayout().display.rotation;
+        const uint8_t previousBrightness = configStore.getLayout().display.brightnessPct;
+
+        if (!configStore.updateFromJson(body, outError)) {
+            return false;
+        }
+
+        const DisplaySettings& updated = configStore.getLayout().display;
+        if (updated.rotation != previousRotation) {
+            displayDriver.setRotation(updated.rotation);
+        }
+        if (updated.brightnessPct != previousBrightness) {
+            displayDriver.setBrightness(updated.brightnessPct);
+        }
+
+        activePage = clampActivePage(activePage);
+        lastPageRotateMs = millis();
+        displayDirty = true;
+        return true;
+    };
+
+    callbacks.getTopics = []() -> const std::vector<TopicSnapshot>& {
+        return sensorRegistry.getAllTopics();
+    };
+
+    callbacks.extractValue = [](const String& topic, const String& jsonPath) -> ExtractedValue {
+        return sensorRegistry.extractValue(topic, jsonPath);
+    };
+
+    callbacks.queryHistory = [](const String& topic,
+                                const String& jsonPath,
+                                uint32_t hours,
+                                size_t maxPoints) -> std::vector<HistoryPoint> {
+        return storageManager.queryHistory(topic, jsonPath, hours, maxPoints);
+    };
+
+    callbacks.exportCsv = [](const String& topic,
+                             const String& jsonPath,
+                             uint32_t hours) -> String {
+        return storageManager.exportHistoryCsv(topic, jsonPath, hours);
+    };
+
+    callbacks.setBrightness = [](uint8_t brightnessPct) -> bool {
+        if (!configStore.setBrightness(brightnessPct)) {
+            return false;
+        }
+        displayDriver.setBrightness(configStore.getLayout().display.brightnessPct);
+        return true;
+    };
+
+    callbacks.setActivePage = [](uint8_t page) {
+        activePage = clampActivePage(page);
+        lastPageRotateMs = millis();
+        displayDirty = true;
+    };
+
+    return callbacks;
+}
+}  // namespace
+
+void setup() {
+    Serial.begin(HubDeviceConfig::SERIAL_BAUD_RATE);
+    delay(200);
+    Serial.println();
+    Serial.printf("=== %s Hub Broker v%s ===\n",
+                  HubDeviceConfig::BOARD_NAME,
+                  HubDeviceConfig::FIRMWARE_VERSION);
+
+    // 1. Storage (LittleFS + MicroSD) e configuracao de layout
+    storageManager.begin();
+    configStore.load();
+
+    // 2. Display QSPI 480x272 (NV3041A)
+    const DisplaySettings& initialDisplay = configStore.getLayout().display;
+    if (displayDriver.begin(initialDisplay.rotation, initialDisplay.brightnessPct)) {
+        displayRenderer.renderBootScreen("Conectando ao Wi-Fi...");
+    } else {
+        Serial.println("[Display] Falha ao inicializar NV3041A.");
+    }
+
+    // 3. Rede Wi-Fi (STA + NTP + mDNS ou AP fallback)
+    networkManager.begin();
+    const NetworkInfo netInfo = networkManager.getInfo();
+    displayRenderer.renderBootScreen(
+        netInfo.wifiConnected
+            ? String("Wi-Fi OK: ") + netInfo.ipAddress
+            : String("Modo AP: ") + netInfo.ipAddress);
+
+    // 4. Broker MQTT embarcado (porta 1883) + gravacao no MicroSD
+    mqttBroker.setOnMessageCallback(
+        [](const String& topic, const String& payload, uint32_t epochSec) {
+            storageManager.appendHistoryRecord(topic, payload, epochSec);
+            displayDirty = true;
+        });
+    mqttBroker.begin();
+
+    // 5. Servidor Web + API REST (porta 80)
+    webServer = new WebServerService(HubLimits::WEB_SERVER_PORT, buildWebCallbacks());
+    webServer->begin();
+
+    lastPageRotateMs = millis();
+    displayDirty = true;
+    updateDisplayIfNeeded();
+
+    Serial.printf("[Hub] Pronto! Web: http://%s | Broker MQTT: %s:%u\n",
+                  netInfo.ipAddress.c_str(),
+                  netInfo.ipAddress.c_str(),
+                  HubLimits::MQTT_BROKER_PORT);
+}
+
+void loop() {
+    networkManager.loop();
+    mqttBroker.loop();
+    if (webServer != nullptr) {
+        webServer->loop();
+    }
+    updateDisplayIfNeeded();
+}

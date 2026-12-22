@@ -1,0 +1,27 @@
+# Credenciais e segredos locais (NUNCA versionar)
+firmware/central_hub/secrets.h
+
+# Artefatos de compilacao do Arduino CLI / ESP32
+build/
+*.bin
+*.elf
+*.map
+*.hex
+*.d
+*.o
+*.a
+
+# Editores e IDEs
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# Arquivos temporarios e do sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.bak

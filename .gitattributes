@@ -1,0 +1,14 @@
+* text=auto
+
+# Scripts shell (WSL2/Linux) sempre com LF
+*.sh text eol=lf
+
+# Scripts PowerShell (Windows) com CRLF
+*.ps1 text eol=crlf
+
+# Codigo-fonte, configuracoes e documentacao com LF
+*.ino text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.md text eol=lf
+*.json text eol=lf

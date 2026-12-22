@@ -75,6 +75,9 @@ String ConfigStore::toJson() const {
     displayObj["brightnessPct"] = layout_.display.brightnessPct;
     displayObj["rotation"] = layout_.display.rotation;
     displayObj["title"] = layout_.display.title;
+    displayObj["theme"] = layout_.display.theme;
+    displayObj["gamma"] = layout_.display.gamma;
+    displayObj["invertColors"] = layout_.display.invertColors;
 
     JsonArray widgetsArr = doc["widgets"].to<JsonArray>();
     for (const WidgetConfig& widget : layout_.widgets) {
@@ -197,6 +200,26 @@ bool ConfigStore::parseFromJson(
                 }
                 candidate.display.title = title;
             }
+        }
+
+        if (displayObj["theme"].is<const char*>()) {
+            String theme(displayObj["theme"].as<const char*>());
+            theme.trim();
+            if (theme == "dark_hc" || theme == "slate" || theme == "light_hc") {
+                candidate.display.theme = theme;
+            }
+        }
+
+        if (displayObj["gamma"].is<float>() || displayObj["gamma"].is<double>() ||
+            displayObj["gamma"].is<int>()) {
+            const float gammaVal = displayObj["gamma"].as<float>();
+            if (std::isfinite(gammaVal)) {
+                candidate.display.gamma = std::clamp<float>(gammaVal, 1.0f, 2.6f);
+            }
+        }
+
+        if (displayObj["invertColors"].is<bool>()) {
+            candidate.display.invertColors = displayObj["invertColors"].as<bool>();
         }
     }
 

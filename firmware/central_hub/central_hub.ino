@@ -153,6 +153,7 @@ WebServiceCallbacks buildWebCallbacks() {
     callbacks.saveLayoutJson = [](const String& body, String& outError) -> bool {
         const uint8_t previousRotation = configStore.getLayout().display.rotation;
         const uint8_t previousBrightness = configStore.getLayout().display.brightnessPct;
+        const bool previousInvert = configStore.getLayout().display.invertColors;
 
         if (!configStore.updateFromJson(body, outError)) {
             return false;
@@ -164,6 +165,9 @@ WebServiceCallbacks buildWebCallbacks() {
         }
         if (updated.brightnessPct != previousBrightness) {
             displayDriver.setBrightness(updated.brightnessPct);
+        }
+        if (updated.invertColors != previousInvert) {
+            displayDriver.setInvertColors(updated.invertColors);
         }
 
         activePage = clampActivePage(activePage);
@@ -225,7 +229,10 @@ void setup() {
 
     // 2. Display QSPI 480x272 (NV3041A)
     const DisplaySettings& initialDisplay = configStore.getLayout().display;
-    if (displayDriver.begin(initialDisplay.rotation, initialDisplay.brightnessPct)) {
+    if (displayDriver.begin(
+            initialDisplay.rotation,
+            initialDisplay.brightnessPct,
+            initialDisplay.invertColors)) {
         displayRenderer.renderBootScreen("Conectando ao Wi-Fi...");
     } else {
         Serial.println("[Display] Falha ao inicializar NV3041A.");

@@ -7,30 +7,6 @@
 
 namespace {
 
-namespace Theme {
-constexpr uint16_t BG_PRIMARY = 0x0841;       // #0b1120 deep slate
-constexpr uint16_t TOPBAR_BG = 0x10A2;        // elevated header bar
-constexpr uint16_t TOPBAR_DIVIDER = 0x2965;   // subtle divider
-constexpr uint16_t CARD_BG = 0x18E3;          // #1e293b card surface
-constexpr uint16_t CARD_BORDER = 0x31E7;      // #334155 card border
-constexpr uint16_t CARD_ALERT_BG = 0x2862;    // dark alert surface tint
-constexpr uint16_t SUBCARD_BG = 0x10A2;       // inset panel inside welcome card
-
-constexpr uint16_t TEXT_PRIMARY = 0xFFFF;     // crisp white
-constexpr uint16_t TEXT_SECONDARY = 0xB5D6;   // light slate
-constexpr uint16_t TEXT_MUTED = 0x7BEF;       // muted slate
-constexpr uint16_t TEXT_ON_WARN = 0x0841;     // dark text on bright amber badge
-
-constexpr uint16_t ACCENT_DEFAULT = 0x3DF9;   // #38bdf8 sky blue
-constexpr uint16_t STATUS_OK = 0x266A;        // #22c55e emerald green
-constexpr uint16_t STATUS_WARN = 0xFD20;      // #f59e0b amber
-constexpr uint16_t STATUS_DANGER = 0xF9E7;    // #ef4444 red
-
-constexpr uint16_t BADGE_SD_OK_BG = 0x0A84;
-constexpr uint16_t BADGE_SD_OFF_BG = 0x2124;
-constexpr uint16_t BADGE_PAGE_BG = 0x1986;
-}  // namespace Theme
-
 namespace Layout {
 constexpr int16_t SCREEN_W = static_cast<int16_t>(DisplayPinConfig::SCREEN_WIDTH);
 constexpr int16_t SCREEN_H = static_cast<int16_t>(DisplayPinConfig::SCREEN_HEIGHT);
@@ -94,7 +70,163 @@ String buildMdnsUrl(const String& mdnsHost) {
 
 }  // namespace
 
-DisplayRenderer::DisplayRenderer(DisplayDriver& driver) : driver_(driver) {}
+DisplayRenderer::DisplayRenderer(DisplayDriver& driver) : driver_(driver) {
+    ensurePaletteReady("dark_hc", 1.8f);
+}
+
+void DisplayRenderer::ensurePaletteReady(const String& themeName, float gammaValue) {
+    const float clampedGamma =
+        (!std::isfinite(gammaValue)) ? 1.8f
+        : (gammaValue < 1.0f ? 1.0f : (gammaValue > 2.6f ? 2.6f : gammaValue));
+    const String normalizedTheme =
+        (themeName == "slate" || themeName == "light_hc") ? themeName : String("dark_hc");
+
+    const bool gammaChanged = std::fabs(clampedGamma - cachedGamma_) > 0.005f;
+    const bool themeChanged = (normalizedTheme != cachedTheme_);
+    if (!gammaChanged && !themeChanged) {
+        return;
+    }
+
+    if (gammaChanged) {
+        rebuildGammaLut(clampedGamma);
+        cachedGamma_ = clampedGamma;
+    }
+    rebuildPalette(normalizedTheme);
+    cachedTheme_ = normalizedTheme;
+}
+
+void DisplayRenderer::rebuildGammaLut(float gammaValue) {
+    for (uint16_t i = 0; i < 256; ++i) {
+        const float normalized = static_cast<float>(i) / 255.0f;
+        const float corrected = std::pow(normalized, gammaValue);
+        const int scaled = static_cast<int>(std::lround(corrected * 255.0f));
+        gammaLut_[i] = static_cast<uint8_t>(scaled < 0 ? 0 : (scaled > 255 ? 255 : scaled));
+    }
+}
+
+uint16_t DisplayRenderer::rgbTo565Gamma(uint8_t r, uint8_t g, uint8_t b) const {
+    const uint8_t gr = gammaLut_[r];
+    const uint8_t gg = gammaLut_[g];
+    const uint8_t gb = gammaLut_[b];
+    return static_cast<uint16_t>(
+        ((static_cast<uint16_t>(gr) & 0xF8U) << 8) |
+        ((static_cast<uint16_t>(gg) & 0xFCU) << 3) |
+        (static_cast<uint16_t>(gb) >> 3));
+}
+
+uint16_t DisplayRenderer::hexTo565Gamma(uint32_t rgb24) const {
+    const uint8_t r = static_cast<uint8_t>((rgb24 >> 16) & 0xFFU);
+    const uint8_t g = static_cast<uint8_t>((rgb24 >> 8) & 0xFFU);
+    const uint8_t b = static_cast<uint8_t>(rgb24 & 0xFFU);
+    return rgbTo565Gamma(r, g, b);
+}
+
+void DisplayRenderer::rebuildPalette(const String& themeName) {
+    if (themeName == "light_hc") {
+        palette_.bgPrimary = 0xFFFF;
+        palette_.topbarBg = hexTo565Gamma(0xE2E8F0);
+        palette_.topbarDivider = hexTo565Gamma(0x94A3B8);
+        palette_.cardBg = hexTo565Gamma(0xF8FAFC);
+        palette_.cardBorder = hexTo565Gamma(0x64748B);
+        palette_.cardAlertBg = hexTo565Gamma(0xFEE2E2);
+        palette_.subcardBg = hexTo565Gamma(0xE2E8F0);
+        palette_.textPrimary = 0x0000;
+        palette_.textSecondary = hexTo565Gamma(0x1E293B);
+        palette_.textMuted = hexTo565Gamma(0x475569);
+        palette_.textOnWarn = 0x0000;
+        palette_.accentDefault = hexTo565Gamma(0x0284C7);
+        palette_.statusOk = hexTo565Gamma(0x15803D);
+        palette_.statusWarn = hexTo565Gamma(0xD97706);
+        palette_.statusDanger = hexTo565Gamma(0xDC2626);
+        palette_.badgeSdOkBg = hexTo565Gamma(0xDCFCE7);
+        palette_.badgeSdOffBg = hexTo565Gamma(0xE2E8F0);
+        palette_.badgePageBg = hexTo565Gamma(0xDBEAFE);
+        return;
+    }
+
+    if (themeName == "slate") {
+        palette_.bgPrimary = hexTo565Gamma(0x0B1120);
+        palette_.topbarBg = hexTo565Gamma(0x131D31);
+        palette_.topbarDivider = hexTo565Gamma(0x2B3B54);
+        palette_.cardBg = hexTo565Gamma(0x1E293B);
+        palette_.cardBorder = hexTo565Gamma(0x334155);
+        palette_.cardAlertBg = hexTo565Gamma(0x35141A);
+        palette_.subcardBg = hexTo565Gamma(0x131D31);
+        palette_.textPrimary = 0xFFFF;
+        palette_.textSecondary = hexTo565Gamma(0xCBD5E1);
+        palette_.textMuted = hexTo565Gamma(0x94A3B8);
+        palette_.textOnWarn = 0x0000;
+        palette_.accentDefault = hexTo565Gamma(0x38BDF8);
+        palette_.statusOk = hexTo565Gamma(0x22C55E);
+        palette_.statusWarn = hexTo565Gamma(0xF59E0B);
+        palette_.statusDanger = hexTo565Gamma(0xEF4444);
+        palette_.badgeSdOkBg = hexTo565Gamma(0x0F3320);
+        palette_.badgeSdOffBg = hexTo565Gamma(0x243044);
+        palette_.badgePageBg = hexTo565Gamma(0x1B314C);
+        return;
+    }
+
+    // "dark_hc": preto puro + cores saturadas (maximo contraste em TFT 4.3")
+    palette_.bgPrimary = 0x0000;
+    palette_.topbarBg = hexTo565Gamma(0x0C1322);
+    palette_.topbarDivider = hexTo565Gamma(0x334B6B);
+    palette_.cardBg = hexTo565Gamma(0x101A2B);
+    palette_.cardBorder = hexTo565Gamma(0x3B5374);
+    palette_.cardAlertBg = hexTo565Gamma(0x380D12);
+    palette_.subcardBg = hexTo565Gamma(0x0C1322);
+    palette_.textPrimary = 0xFFFF;
+    palette_.textSecondary = hexTo565Gamma(0xDCE6F2);
+    palette_.textMuted = hexTo565Gamma(0x94A9C4);
+    palette_.textOnWarn = 0x0000;
+    palette_.accentDefault = hexTo565Gamma(0x00C8FF);
+    palette_.statusOk = hexTo565Gamma(0x00E664);
+    palette_.statusWarn = hexTo565Gamma(0xFF9100);
+    palette_.statusDanger = hexTo565Gamma(0xFF2E2E);
+    palette_.badgeSdOkBg = hexTo565Gamma(0x08361B);
+    palette_.badgeSdOffBg = hexTo565Gamma(0x1F2A3A);
+    palette_.badgePageBg = hexTo565Gamma(0x142C4A);
+}
+
+uint16_t DisplayRenderer::parseHexColor565Gamma(const String& hexColor, uint16_t fallback) const {
+    String clean = hexColor;
+    clean.trim();
+    if (clean.startsWith("#")) {
+        clean.remove(0, 1);
+    }
+
+    uint8_t r = 0;
+    uint8_t g = 0;
+    uint8_t b = 0;
+
+    if (clean.length() == 6) {
+        const int rHi = hexNibble(clean[0]);
+        const int rLo = hexNibble(clean[1]);
+        const int gHi = hexNibble(clean[2]);
+        const int gLo = hexNibble(clean[3]);
+        const int bHi = hexNibble(clean[4]);
+        const int bLo = hexNibble(clean[5]);
+        if (rHi < 0 || rLo < 0 || gHi < 0 || gLo < 0 || bHi < 0 || bLo < 0) {
+            return fallback;
+        }
+        r = static_cast<uint8_t>((rHi << 4) | rLo);
+        g = static_cast<uint8_t>((gHi << 4) | gLo);
+        b = static_cast<uint8_t>((bHi << 4) | bLo);
+    } else if (clean.length() == 3) {
+        const int rN = hexNibble(clean[0]);
+        const int gN = hexNibble(clean[1]);
+        const int bN = hexNibble(clean[2]);
+        if (rN < 0 || gN < 0 || bN < 0) {
+            return fallback;
+        }
+        r = static_cast<uint8_t>((rN << 4) | rN);
+        g = static_cast<uint8_t>((gN << 4) | gN);
+        b = static_cast<uint8_t>((bN << 4) | bN);
+    } else {
+        return fallback;
+    }
+
+    return rgbTo565Gamma(r, g, b);
+}
 
 uint16_t DisplayRenderer::parseHexColor565(const String& hexColor, uint16_t fallback) {
     String clean = hexColor;
@@ -147,10 +279,10 @@ void DisplayRenderer::renderBootScreen(const String& subtitle) {
     }
 
     gfx->setTextWrap(false);
-    gfx->fillScreen(Theme::BG_PRIMARY);
+    gfx->fillScreen(palette_.bgPrimary);
 
     // Top accent bar
-    gfx->fillRect(0, 0, Layout::SCREEN_W, 4, Theme::ACCENT_DEFAULT);
+    gfx->fillRect(0, 0, Layout::SCREEN_W, 4, palette_.accentDefault);
 
     // Centered boot panel
     constexpr int16_t panelX = 36;
@@ -159,21 +291,21 @@ void DisplayRenderer::renderBootScreen(const String& subtitle) {
     constexpr int16_t panelH = 186;
     constexpr int16_t centerX = Layout::SCREEN_W / 2;
 
-    gfx->fillRoundRect(panelX, panelY, panelW, panelH, 12, Theme::CARD_BG);
-    gfx->drawRoundRect(panelX, panelY, panelW, panelH, 12, Theme::CARD_BORDER);
+    gfx->fillRoundRect(panelX, panelY, panelW, panelH, 12, palette_.cardBg);
+    gfx->drawRoundRect(panelX, panelY, panelW, panelH, 12, palette_.cardBorder);
 
     // Hardware & firmware pill
     String badgeText = String("JC4827W543  |  v") + HubDeviceConfig::FIRMWARE_VERSION;
     const int16_t badgeW = measureTextWidth(badgeText, 1) + 18;
     const int16_t badgeX = centerX - (badgeW / 2);
-    gfx->fillRoundRect(badgeX, panelY + 18, badgeW, 18, 6, Theme::BADGE_PAGE_BG);
-    drawCenteredText(*gfx, badgeText, centerX, panelY + 23, 1, Theme::ACCENT_DEFAULT);
+    gfx->fillRoundRect(badgeX, panelY + 18, badgeW, 18, 6, palette_.badgePageBg);
+    drawCenteredText(*gfx, badgeText, centerX, panelY + 23, 1, palette_.accentDefault);
 
     // Main title
-    drawCenteredText(*gfx, "Central Broker IoT", centerX, panelY + 56, 3, Theme::TEXT_PRIMARY);
+    drawCenteredText(*gfx, "Central Broker IoT", centerX, panelY + 56, 3, palette_.textPrimary);
 
     // Accent divider line
-    gfx->fillRoundRect(centerX - 64, panelY + 94, 128, 3, 1, Theme::ACCENT_DEFAULT);
+    gfx->fillRoundRect(centerX - 64, panelY + 94, 128, 3, 1, palette_.accentDefault);
 
     // Subtitle
     String cleanSub = sanitizeAscii(subtitle);
@@ -184,16 +316,16 @@ void DisplayRenderer::renderBootScreen(const String& subtitle) {
 
     const int16_t maxSubW = panelW - 32;
     if (measureTextWidth(cleanSub, 2) <= maxSubW) {
-        drawCenteredText(*gfx, cleanSub, centerX, panelY + 122, 2, Theme::TEXT_SECONDARY);
+        drawCenteredText(*gfx, cleanSub, centerX, panelY + 122, 2, palette_.textSecondary);
     } else {
         const String fitted = truncateForWidth(cleanSub, maxSubW, 1);
-        drawCenteredText(*gfx, fitted, centerX, panelY + 126, 1, Theme::TEXT_SECONDARY);
+        drawCenteredText(*gfx, fitted, centerX, panelY + 126, 1, palette_.textSecondary);
     }
 
     // Footer status hint
     String footer = String("MQTT Broker :") + String(HubLimits::MQTT_BROKER_PORT) +
                     "   |   Painel Web :" + String(HubLimits::WEB_SERVER_PORT);
-    drawCenteredText(*gfx, footer, centerX, 246, 1, Theme::TEXT_MUTED);
+    drawCenteredText(*gfx, footer, centerX, 246, 1, palette_.textMuted);
 
     driver_.flush();
 }
@@ -208,8 +340,10 @@ void DisplayRenderer::renderDashboard(
         return;
     }
 
+    ensurePaletteReady(settings.theme, settings.gamma);
+
     gfx->setTextWrap(false);
-    gfx->fillScreen(Theme::BG_PRIMARY);
+    gfx->fillScreen(palette_.bgPrimary);
 
     drawTopBar(*gfx, settings, status, formattedTime);
 
@@ -249,8 +383,8 @@ void DisplayRenderer::drawTopBar(
     const DisplaySettings& settings,
     const HubRuntimeStatus& status,
     const String& formattedTime) {
-    gfx.fillRect(0, 0, Layout::SCREEN_W, Layout::TOPBAR_H - 1, Theme::TOPBAR_BG);
-    gfx.drawFastHLine(0, Layout::TOPBAR_H - 1, Layout::SCREEN_W, Theme::TOPBAR_DIVIDER);
+    gfx.fillRect(0, 0, Layout::SCREEN_W, Layout::TOPBAR_H - 1, palette_.topbarBg);
+    gfx.drawFastHLine(0, Layout::TOPBAR_H - 1, Layout::SCREEN_W, palette_.topbarDivider);
 
     // Lay out right-aligned elements first so left title/IP never overlap them.
     int16_t rightCursor = Layout::SCREEN_W - Layout::PADDING;
@@ -266,7 +400,7 @@ void DisplayRenderer::drawTopBar(
     const int16_t timeY = (timeSize == 2) ? 9 : 13;
     rightCursor = static_cast<int16_t>(rightCursor - timeW);
     gfx.setTextSize(timeSize);
-    gfx.setTextColor(Theme::TEXT_PRIMARY);
+    gfx.setTextColor(palette_.textPrimary);
     gfx.setCursor(rightCursor, timeY);
     gfx.print(timeText);
     rightCursor = static_cast<int16_t>(rightCursor - 8);
@@ -281,10 +415,10 @@ void DisplayRenderer::drawTopBar(
         constexpr int16_t pillY = 8;
 
         rightCursor = static_cast<int16_t>(rightCursor - pillW);
-        gfx.fillRoundRect(rightCursor, pillY, pillW, pillH, 5, Theme::BADGE_PAGE_BG);
-        gfx.drawRoundRect(rightCursor, pillY, pillW, pillH, 5, Theme::CARD_BORDER);
+        gfx.fillRoundRect(rightCursor, pillY, pillW, pillH, 5, palette_.badgePageBg);
+        gfx.drawRoundRect(rightCursor, pillY, pillW, pillH, 5, palette_.cardBorder);
         gfx.setTextSize(1);
-        gfx.setTextColor(Theme::TEXT_PRIMARY);
+        gfx.setTextColor(palette_.textPrimary);
         gfx.setCursor(rightCursor + 6, pillY + 5);
         gfx.print(pageText);
         rightCursor = static_cast<int16_t>(rightCursor - 6);
@@ -305,33 +439,33 @@ void DisplayRenderer::drawTopBar(
             pillW,
             pillH,
             5,
-            sdOk ? Theme::BADGE_SD_OK_BG : Theme::BADGE_SD_OFF_BG);
+            sdOk ? palette_.badgeSdOkBg : palette_.badgeSdOffBg);
         gfx.drawRoundRect(
             rightCursor,
             pillY,
             pillW,
             pillH,
             5,
-            sdOk ? Theme::STATUS_OK : Theme::CARD_BORDER);
+            sdOk ? palette_.statusOk : palette_.cardBorder);
         gfx.setTextSize(1);
-        gfx.setTextColor(sdOk ? Theme::STATUS_OK : Theme::TEXT_MUTED);
+        gfx.setTextColor(sdOk ? palette_.statusOk : palette_.textMuted);
         gfx.setCursor(rightCursor + 6, pillY + 5);
         gfx.print(sdLabel);
         rightCursor = static_cast<int16_t>(rightCursor - 8);
     }
 
     // Left-aligned elements: title + Wi-Fi/AP dot + IP address
-    uint16_t netColor = Theme::STATUS_DANGER;
+    uint16_t netColor = palette_.statusDanger;
     String ipText = "Offline";
     if (status.network.wifiConnected) {
-        netColor = Theme::STATUS_OK;
+        netColor = palette_.statusOk;
         ipText = sanitizeAscii(status.network.ipAddress);
         ipText.trim();
         if (ipText.isEmpty()) {
             ipText = "Wi-Fi OK";
         }
     } else if (status.network.apModeActive) {
-        netColor = Theme::STATUS_WARN;
+        netColor = palette_.statusWarn;
         String apIp = sanitizeAscii(status.network.ipAddress);
         apIp.trim();
         if (apIp.isEmpty()) {
@@ -365,7 +499,7 @@ void DisplayRenderer::drawTopBar(
     const int16_t actualTitleW = measureTextWidth(fittedTitle, titleSize);
 
     gfx.setTextSize(titleSize);
-    gfx.setTextColor(Theme::TEXT_PRIMARY);
+    gfx.setTextColor(palette_.textPrimary);
     gfx.setCursor(leftStart, (titleSize == 2) ? 9 : 13);
     gfx.print(fittedTitle);
 
@@ -378,7 +512,7 @@ void DisplayRenderer::drawTopBar(
         if (ipBudget >= 18) {
             const String fittedIp = truncateForWidth(ipText, ipBudget, 1);
             gfx.setTextSize(1);
-            gfx.setTextColor(Theme::TEXT_SECONDARY);
+            gfx.setTextColor(palette_.textSecondary);
             gfx.setCursor(ipX, 13);
             gfx.print(fittedIp);
         }
@@ -392,7 +526,7 @@ void DisplayRenderer::drawCard(
     int16_t w,
     int16_t h,
     const ScreenCardData& card) {
-    const uint16_t userAccent = parseHexColor565(card.config.colorHex, Theme::ACCENT_DEFAULT);
+    const uint16_t userAccent = parseHexColor565Gamma(card.config.colorHex, palette_.accentDefault);
 
     const bool hasFiniteNumeric =
         card.value.found && card.value.isNumeric && std::isfinite(card.value.numericValue);
@@ -404,9 +538,9 @@ void DisplayRenderer::drawCard(
         (card.value.numericValue >= card.config.maxAlert);
     const bool isAlert = isMinAlert || isMaxAlert;
 
-    const uint16_t alertColor = isMaxAlert ? Theme::STATUS_DANGER : Theme::STATUS_WARN;
-    const uint16_t surfaceColor = isAlert ? Theme::CARD_ALERT_BG : Theme::CARD_BG;
-    const uint16_t borderColor = isAlert ? alertColor : Theme::CARD_BORDER;
+    const uint16_t alertColor = isMaxAlert ? palette_.statusDanger : palette_.statusWarn;
+    const uint16_t surfaceColor = isAlert ? palette_.cardAlertBg : palette_.cardBg;
+    const uint16_t borderColor = isAlert ? alertColor : palette_.cardBorder;
     const uint16_t accentBarColor = isAlert ? alertColor : userAccent;
 
     // Card surface & border
@@ -433,7 +567,7 @@ void DisplayRenderer::drawCard(
 
         gfx.fillRoundRect(badgeX, badgeY, badgeW, badgeH, 4, alertColor);
         gfx.setTextSize(1);
-        gfx.setTextColor(isMaxAlert ? Theme::TEXT_PRIMARY : Theme::TEXT_ON_WARN);
+        gfx.setTextColor(isMaxAlert ? 0xFFFF : palette_.textOnWarn);
         gfx.setCursor(badgeX + 5, badgeY + 3);
         gfx.print(alertLabel);
 
@@ -445,9 +579,9 @@ void DisplayRenderer::drawCard(
         const int16_t badgeX = static_cast<int16_t>(innerRight - badgeW);
         const int16_t badgeY = static_cast<int16_t>(y + 8);
 
-        gfx.fillRoundRect(badgeX, badgeY, badgeW, badgeH, 4, Theme::BADGE_SD_OFF_BG);
+        gfx.fillRoundRect(badgeX, badgeY, badgeW, badgeH, 4, palette_.badgeSdOffBg);
         gfx.setTextSize(1);
-        gfx.setTextColor(Theme::STATUS_WARN);
+        gfx.setTextColor(palette_.statusWarn);
         gfx.setCursor(badgeX + 4, badgeY + 3);
         gfx.print(staleText);
 
@@ -470,7 +604,7 @@ void DisplayRenderer::drawCard(
     const String fittedTitle = truncateForWidth(title, titleMaxW, titleSize);
 
     gfx.setTextSize(titleSize);
-    gfx.setTextColor(Theme::TEXT_SECONDARY);
+    gfx.setTextColor(palette_.textSecondary);
     gfx.setCursor(innerLeft, y + 9);
     gfx.print(fittedTitle);
 
@@ -490,14 +624,14 @@ void DisplayRenderer::drawCard(
                                   ? static_cast<int16_t>(bodyTop + ((bodyH - totalBlockH) / 2))
                                   : bodyTop;
 
-        drawCenteredText(gfx, "--", bodyCenterX, dashY, dashSize, Theme::TEXT_MUTED);
+        drawCenteredText(gfx, "--", bodyCenterX, dashY, dashSize, palette_.textMuted);
         drawCenteredText(
             gfx,
             truncateForWidth("Aguardando MQTT", bodyW, 1),
             bodyCenterX,
             static_cast<int16_t>(dashY + dashH + 6),
             1,
-            Theme::TEXT_MUTED);
+            palette_.textMuted);
     } else {
         String valueStr;
         if (card.value.isNumeric) {
@@ -584,8 +718,8 @@ void DisplayRenderer::drawCard(
         }
 
         const uint16_t valueColor =
-            card.isStale && !isAlert ? Theme::TEXT_SECONDARY : Theme::TEXT_PRIMARY;
-        const uint16_t unitColor = isAlert ? alertColor : Theme::TEXT_SECONDARY;
+            card.isStale && !isAlert ? palette_.textSecondary : palette_.textPrimary;
+        const uint16_t unitColor = isAlert ? alertColor : palette_.textSecondary;
 
         const int16_t valW = measureTextWidth(valueStr, chosenValSize);
         const int16_t valH = static_cast<int16_t>(Layout::CHAR_H_BASE * chosenValSize);
@@ -632,10 +766,10 @@ void DisplayRenderer::drawCard(
     // Optional subtle footer metadata on tall cards or alert+stale cards
     if (showFooterMeta) {
         String footerText;
-        uint16_t footerColor = Theme::TEXT_MUTED;
+        uint16_t footerColor = palette_.textMuted;
         if (isAlert && card.isStale) {
             footerText = "Leitura antiga (" + formatAgeShort(card.ageSeconds) + ")";
-            footerColor = Theme::STATUS_WARN;
+            footerColor = palette_.statusWarn;
         } else {
             footerText = sanitizeAscii(card.config.topic);
             if (!card.config.jsonPath.isEmpty()) {
@@ -657,18 +791,18 @@ void DisplayRenderer::drawEmptyState(Arduino_GFX& gfx, const HubRuntimeStatus& s
     constexpr int16_t cardH = 208;
     constexpr int16_t centerX = Layout::SCREEN_W / 2;
 
-    gfx.fillRoundRect(cardX, cardY, cardW, cardH, 10, Theme::CARD_BG);
-    gfx.drawRoundRect(cardX, cardY, cardW, cardH, 10, Theme::CARD_BORDER);
-    gfx.fillRoundRect(cardX + 2, cardY + 12, 4, cardH - 24, 2, Theme::ACCENT_DEFAULT);
+    gfx.fillRoundRect(cardX, cardY, cardW, cardH, 10, palette_.cardBg);
+    gfx.drawRoundRect(cardX, cardY, cardW, cardH, 10, palette_.cardBorder);
+    gfx.fillRoundRect(cardX + 2, cardY + 12, 4, cardH - 24, 2, palette_.accentDefault);
 
-    drawCenteredText(gfx, "Nenhum card configurado", centerX, cardY + 14, 2, Theme::TEXT_PRIMARY);
+    drawCenteredText(gfx, "Nenhum card configurado", centerX, cardY + 14, 2, palette_.textPrimary);
     drawCenteredText(
         gfx,
         "Configure sensores e cards pelo painel web",
         centerX,
         cardY + 36,
         1,
-        Theme::TEXT_SECONDARY);
+        palette_.textSecondary);
 
     String displayIp = sanitizeAscii(status.network.ipAddress);
     displayIp.trim();
@@ -686,9 +820,9 @@ void DisplayRenderer::drawEmptyState(Arduino_GFX& gfx, const HubRuntimeStatus& s
     constexpr int16_t box1Y = cardY + 54;
     constexpr int16_t box1H = 52;
 
-    gfx.fillRoundRect(boxX, box1Y, boxW, box1H, 8, Theme::SUBCARD_BG);
-    gfx.drawRoundRect(boxX, box1Y, boxW, box1H, 8, Theme::CARD_BORDER);
-    drawCenteredText(gfx, "BROKER MQTT", centerX, box1Y + 8, 1, Theme::ACCENT_DEFAULT);
+    gfx.fillRoundRect(boxX, box1Y, boxW, box1H, 8, palette_.subcardBg);
+    gfx.drawRoundRect(boxX, box1Y, boxW, box1H, 8, palette_.cardBorder);
+    drawCenteredText(gfx, "BROKER MQTT", centerX, box1Y + 8, 1, palette_.accentDefault);
     const uint8_t brokerSize = (measureTextWidth(brokerEndpoint, 2) <= boxW - 16) ? 2 : 1;
     drawCenteredText(
         gfx,
@@ -696,15 +830,15 @@ void DisplayRenderer::drawEmptyState(Arduino_GFX& gfx, const HubRuntimeStatus& s
         centerX,
         box1Y + (brokerSize == 2 ? 24 : 28),
         brokerSize,
-        Theme::TEXT_PRIMARY);
+        palette_.textPrimary);
 
     // Box 2: Web Setup URL
     constexpr int16_t box2Y = box1Y + box1H + 10;
     constexpr int16_t box2H = 62;
 
-    gfx.fillRoundRect(boxX, box2Y, boxW, box2H, 8, Theme::SUBCARD_BG);
-    gfx.drawRoundRect(boxX, box2Y, boxW, box2H, 8, Theme::CARD_BORDER);
-    drawCenteredText(gfx, "CONFIGURACAO WEB", centerX, box2Y + 8, 1, Theme::STATUS_OK);
+    gfx.fillRoundRect(boxX, box2Y, boxW, box2H, 8, palette_.subcardBg);
+    gfx.drawRoundRect(boxX, box2Y, boxW, box2H, 8, palette_.cardBorder);
+    drawCenteredText(gfx, "CONFIGURACAO WEB", centerX, box2Y + 8, 1, palette_.statusOk);
     const uint8_t webSize = (measureTextWidth(webIpUrl, 2) <= boxW - 16) ? 2 : 1;
     drawCenteredText(
         gfx,
@@ -712,14 +846,14 @@ void DisplayRenderer::drawEmptyState(Arduino_GFX& gfx, const HubRuntimeStatus& s
         centerX,
         box2Y + (webSize == 2 ? 22 : 26),
         webSize,
-        Theme::TEXT_PRIMARY);
+        palette_.textPrimary);
     drawCenteredText(
         gfx,
         truncateForWidth("ou " + webMdnsUrl, boxW - 16, 1),
         centerX,
         box2Y + 46,
         1,
-        Theme::TEXT_SECONDARY);
+        palette_.textSecondary);
 
     // Footer telemetry summary
     String statsLine = "Topicos detectados: " + String(static_cast<unsigned long>(status.trackedTopicCount)) +
@@ -730,7 +864,7 @@ void DisplayRenderer::drawEmptyState(Arduino_GFX& gfx, const HubRuntimeStatus& s
         centerX,
         cardY + cardH - 16,
         1,
-        Theme::TEXT_MUTED);
+        palette_.textMuted);
 }
 
 String DisplayRenderer::sanitizeAscii(const String& input) {

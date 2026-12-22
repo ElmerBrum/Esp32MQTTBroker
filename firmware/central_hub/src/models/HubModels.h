@@ -29,6 +29,9 @@ struct DisplaySettings {
     uint8_t brightnessPct = 85;       // 5..100% PWM backlight
     uint8_t rotation = 0;             // 0 = paisagem padrao, 2 = 180 graus
     String title = "Central IoT";
+    String theme = "dark_hc";         // "dark_hc" (preto puro), "slate", "light_hc"
+    float gamma = 1.8f;               // 1.0..2.6 (LUT 256 bytes, custo zero por frame)
+    bool invertColors = false;        // Comando hardware INVON/INVOFF do NV3041A
 };
 
 struct HubLayoutConfig {

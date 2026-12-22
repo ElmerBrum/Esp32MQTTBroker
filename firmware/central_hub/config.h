@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace HubDeviceConfig {
-constexpr const char* FIRMWARE_VERSION = "1.1.0";
+constexpr const char* FIRMWARE_VERSION = "1.2.0";
 constexpr const char* BOARD_NAME = "JC4827W543 (ESP32-S3)";
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 }  // namespace HubDeviceConfig

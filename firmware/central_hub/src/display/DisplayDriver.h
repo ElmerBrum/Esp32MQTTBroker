@@ -12,9 +12,10 @@ public:
     DisplayDriver(const DisplayDriver&) = delete;
     DisplayDriver& operator=(const DisplayDriver&) = delete;
 
-    bool begin(uint8_t rotation, uint8_t brightnessPct);
+    bool begin(uint8_t rotation, uint8_t brightnessPct, bool invertColors = false);
     void setBrightness(uint8_t brightnessPct);
     void setRotation(uint8_t rotation);
+    void setInvertColors(bool invert);
     Arduino_GFX* canvas();
     void flush();
 
@@ -29,6 +30,7 @@ private:
 
     uint8_t rotation_ = 0;
     uint8_t brightnessPct_ = 85;
+    bool invertColors_ = false;
     bool backlightAttached_ = false;
     bool initialized_ = false;
 };

@@ -325,6 +325,25 @@ button{cursor:pointer}
             <option value="2">180° (Invertida)</option>
           </select>
         </div>
+        <div class="field">
+          <label for="cfgTheme">Tema da Tela Física</label>
+          <select id="cfgTheme">
+            <option value="dark_hc">Alto Contraste Escuro (Preto Puro)</option>
+            <option value="slate">Slate Escuro</option>
+            <option value="light_hc">Alto Contraste Claro (Branco Puro)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="cfgGamma">Gamma / Contraste das Cores: <strong id="cfgGammaVal">1.8</strong></label>
+          <input type="range" id="cfgGamma" min="1.0" max="2.6" step="0.1" value="1.8">
+          <span class="field-hint">Maior = cores mais vivas e profundas (LUT 256B, custo zero)</span>
+        </div>
+        <div class="field" style="justify-content:center">
+          <label class="check-label" style="margin-top:16px">
+            <input type="checkbox" id="cfgInvert"> Inverter Cores (Hardware INVON/INVOFF)
+          </label>
+          <span class="field-hint">Use apenas se o fundo escuro aparecer claro</span>
+        </div>
       </div>
 
       <div class="screen-preview-wrap">
@@ -1068,6 +1087,11 @@ button{cursor:pointer}
     $('cfgRotate').value = String(d.pageRotateSeconds);
     $('cfgBrightness').value = String(d.brightnessPct);
     $('cfgRotation').value = String(d.rotation);
+    $('cfgTheme').value = d.theme || 'dark_hc';
+    const g = (d.gamma !== undefined && d.gamma !== null) ? Number(d.gamma) : 1.8;
+    $('cfgGamma').value = g.toFixed(1);
+    $('cfgGammaVal').textContent = g.toFixed(1);
+    $('cfgInvert').checked = Boolean(d.invertColors);
     $('quickBrightness').value = String(d.brightnessPct);
     $('quickBrightnessVal').textContent = `${d.brightnessPct}%`;
     renderScreenPreview();
@@ -1081,6 +1105,11 @@ button{cursor:pointer}
     d.pageRotateSeconds = Math.max(0, Math.min(3600, Number($('cfgRotate').value) || 0));
     d.brightnessPct = Math.min(100, Math.max(5, Number($('cfgBrightness').value) || 85));
     d.rotation = Number($('cfgRotation').value) === 2 ? 2 : 0;
+    d.theme = $('cfgTheme').value || 'dark_hc';
+    const gVal = Number($('cfgGamma').value);
+    d.gamma = Number.isFinite(gVal) ? Math.min(2.6, Math.max(1.0, Math.round(gVal * 10) / 10)) : 1.8;
+    $('cfgGammaVal').textContent = d.gamma.toFixed(1);
+    d.invertColors = $('cfgInvert').checked;
     renderScreenPreview();
   }
 
@@ -1456,7 +1485,7 @@ button{cursor:pointer}
     });
     window.addEventListener('resize', () => drawChart(-1));
 
-    ['cfgTitle', 'cfgCols', 'cfgRows', 'cfgRotate', 'cfgBrightness', 'cfgRotation'].forEach((id) => {
+    ['cfgTitle', 'cfgCols', 'cfgRows', 'cfgRotate', 'cfgBrightness', 'cfgRotation', 'cfgTheme', 'cfgGamma', 'cfgInvert'].forEach((id) => {
       $(id).addEventListener('input', () => {
         readEditorDisplayInputs();
         setDirty(true);

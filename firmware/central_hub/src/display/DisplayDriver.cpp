@@ -5,7 +5,7 @@
 namespace {
 constexpr uint8_t MIN_BRIGHTNESS_PCT = 5;
 constexpr uint8_t MAX_BRIGHTNESS_PCT = 100;
-constexpr uint16_t INITIAL_CLEAR_COLOR = 0x0841;
+constexpr uint16_t INITIAL_CLEAR_COLOR = 0x0000;
 }  // namespace
 
 DisplayDriver::DisplayDriver() = default;
@@ -14,11 +14,12 @@ DisplayDriver::~DisplayDriver() {
     releaseResources();
 }
 
-bool DisplayDriver::begin(uint8_t rotation, uint8_t brightnessPct) {
+bool DisplayDriver::begin(uint8_t rotation, uint8_t brightnessPct, bool invertColors) {
     releaseResources();
 
     rotation_ = normalizeRotation(rotation);
     brightnessPct_ = clampBrightness(brightnessPct);
+    invertColors_ = invertColors;
 
     if (!backlightAttached_) {
         backlightAttached_ = ledcAttach(
@@ -52,6 +53,10 @@ bool DisplayDriver::begin(uint8_t rotation, uint8_t brightnessPct) {
     }
 
     initialized_ = true;
+
+    if (panel_ != nullptr) {
+        panel_->invertDisplay(invertColors_);
+    }
 
     canvas_->setTextWrap(false);
     canvas_->fillScreen(INITIAL_CLEAR_COLOR);
@@ -89,6 +94,17 @@ void DisplayDriver::setRotation(uint8_t rotation) {
     rotation_ = normalized;
     if (panel_ != nullptr && initialized_) {
         panel_->setRotation(rotation_);
+    }
+}
+
+void DisplayDriver::setInvertColors(bool invert) {
+    if (invert == invertColors_) {
+        return;
+    }
+
+    invertColors_ = invert;
+    if (panel_ != nullptr && initialized_) {
+        panel_->invertDisplay(invertColors_);
     }
 }
 

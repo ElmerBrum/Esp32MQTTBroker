@@ -16,10 +16,13 @@ public:
     void setBrightness(uint8_t brightnessPct);
     void setRotation(uint8_t rotation);
     void setInvertColors(bool invert);
+    void setPower(bool on);
+    bool isPowerOn() const;
     Arduino_GFX* canvas();
     void flush();
 
 private:
+    void applyBacklight();
     void releaseResources();
     static uint8_t normalizeRotation(uint8_t rotation);
     static uint8_t clampBrightness(uint8_t brightnessPct);
@@ -31,6 +34,7 @@ private:
     uint8_t rotation_ = 0;
     uint8_t brightnessPct_ = 85;
     bool invertColors_ = false;
+    bool powerOn_ = true;
     bool backlightAttached_ = false;
     bool initialized_ = false;
 };

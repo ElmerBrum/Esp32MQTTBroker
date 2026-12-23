@@ -54,6 +54,12 @@ Na versão **JC4827W543N (sem touch)**, o leitor MicroSD utiliza pinos SPI próp
 | `SdCardPinConfig::MOSI` | **GPIO 11** | Master Out Slave In (`CMD`) |
 | `SdCardPinConfig::MISO` | **GPIO 13** | Master In Slave Out (`D0`) |
 
+### 2.3 Botão Físico Integrado (`SW1` / `BOOT`)
+
+| Função (`config.h`) | GPIO (ESP32-S3) | Observação |
+| :--- | :---: | :--- |
+| `ButtonPinConfig::SW1_BOOT_PIN` | **GPIO 0** | Ativo em `LOW` (`INPUT_PULLUP`, debounce `50 ms`). Alterna **ligar/desligar a tela** (backlight PWM `0` + `NV3041A SLPIN`), mantendo Wi-Fi, Broker MQTT `:1883`, MicroSD e servidor Web `:80` ativos. |
+
 ---
 
 ## 3. Cartão MicroSD e Formatação (FAT32)

@@ -58,6 +58,11 @@ bool displayDirty = true;
 bool lastStateDirty = false;
 uint32_t lastStateDirtySinceMs = 0;
 
+// Estado de debounce do botao fisico SW1 (GPIO 0 / BOOT)
+bool sw1LastRawState = HIGH;
+bool sw1StableState = HIGH;
+uint32_t sw1LastChangeMs = 0;
+
 uint8_t clampActivePage(uint8_t requestedPage) {
     const uint8_t totalPages = configStore.getTotalScreenPages();
     if (totalPages == 0) {
@@ -78,6 +83,7 @@ HubRuntimeStatus buildRuntimeStatus() {
     status.totalPages = configStore.getTotalScreenPages();
     activePage = clampActivePage(activePage);
     status.activePage = activePage;
+    status.screenOn = displayDriver.isPowerOn();
     return status;
 }
 
@@ -131,6 +137,46 @@ void restoreLastReadingsOnBoot() {
     }
 }
 
+void updateDisplayIfNeeded();
+
+void setScreenPower(bool on, const char* source) {
+    if (on == displayDriver.isPowerOn()) {
+        return;
+    }
+
+    if (on) {
+        displayDriver.setPower(true);
+        lastPageRotateMs = millis();
+        displayDirty = true;
+        updateDisplayIfNeeded();
+        Serial.printf("[Display] Tela ligada (%s).\n", source);
+    } else {
+        displayDriver.setPower(false);
+        Serial.printf("[Display] Tela desligada (%s) — broker e gravacao seguem ativos.\n", source);
+    }
+}
+
+void pollScreenToggleButton() {
+    const bool rawReading = digitalRead(ButtonPinConfig::SW1_BOOT_PIN);
+    const uint32_t nowMs = millis();
+
+    if (rawReading != sw1LastRawState) {
+        sw1LastRawState = rawReading;
+        sw1LastChangeMs = nowMs;
+    }
+
+    if (static_cast<uint32_t>(nowMs - sw1LastChangeMs) < ButtonPinConfig::DEBOUNCE_MS) {
+        return;
+    }
+
+    if (rawReading != sw1StableState) {
+        sw1StableState = rawReading;
+        if (sw1StableState == LOW) {
+            setScreenPower(!displayDriver.isPowerOn(), "SW1");
+        }
+    }
+}
+
 void flushLastStateIfNeeded() {
     if (!lastStateDirty) {
         return;
@@ -143,6 +189,11 @@ void flushLastStateIfNeeded() {
 }
 
 void updateDisplayIfNeeded() {
+    // Quando a tela esta desligada (SW1/Web), evita completamente renderizacao e trafego QSPI
+    if (!displayDriver.isPowerOn()) {
+        return;
+    }
+
     const uint32_t nowMs = millis();
     const DisplaySettings& displaySettings = configStore.getLayout().display;
     const uint8_t totalPages = configStore.getTotalScreenPages();
@@ -248,6 +299,10 @@ WebServiceCallbacks buildWebCallbacks() {
         displayDirty = true;
     };
 
+    callbacks.setScreenPower = [](bool on) {
+        setScreenPower(on, "Web");
+    };
+
     return callbacks;
 }
 }  // namespace
@@ -260,7 +315,12 @@ void setup() {
                   HubDeviceConfig::BOARD_NAME,
                   HubDeviceConfig::FIRMWARE_VERSION);
 
-    // 1. Storage (LittleFS + MicroSD), configuracao de layout e restauracao das ultimas leituras
+    // 1. Botao fisico SW1 (GPIO 0 / BOOT) e Storage (LittleFS + MicroSD)
+    pinMode(ButtonPinConfig::SW1_BOOT_PIN, INPUT_PULLUP);
+    sw1LastRawState = digitalRead(ButtonPinConfig::SW1_BOOT_PIN);
+    sw1StableState = sw1LastRawState;
+    sw1LastChangeMs = millis();
+
     storageManager.begin();
     configStore.load();
     restoreLastReadingsOnBoot();
@@ -313,6 +373,7 @@ void setup() {
 }
 
 void loop() {
+    pollScreenToggleButton();
     networkManager.loop();
     mqttBroker.loop();
     if (webServer != nullptr) {

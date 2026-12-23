@@ -21,6 +21,7 @@ struct WebServiceCallbacks {
     std::function<String(const String& topic, const String& jsonPath, uint32_t hours)> exportCsv;
     std::function<bool(uint8_t brightnessPct)> setBrightness;
     std::function<void(uint8_t page)> setActivePage;
+    std::function<void(bool on)> setScreenPower;
 };
 
 class WebServerService {
@@ -56,6 +57,7 @@ private:
     void handleExportCsv();
     void handleSetBrightness();
     void handleSetPage();
+    void handleSetScreenPower();
     void handleNotFound();
 
     void sendCorsHeaders();

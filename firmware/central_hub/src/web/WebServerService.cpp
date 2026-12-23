@@ -63,6 +63,7 @@ void WebServerService::registerRoutes() {
     server_.on("/api/export.csv", HTTP_GET, [this]() { handleExportCsv(); });
     server_.on("/api/display/brightness", HTTP_POST, [this]() { handleSetBrightness(); });
     server_.on("/api/display/page", HTTP_POST, [this]() { handleSetPage(); });
+    server_.on("/api/display/power", HTTP_POST, [this]() { handleSetScreenPower(); });
     server_.onNotFound([this]() { handleNotFound(); });
 }
 
@@ -163,6 +164,7 @@ void WebServerService::handleGetStatus() {
     doc["trackedTopicCount"] = status.trackedTopicCount;
     doc["activePage"] = status.activePage;
     doc["totalPages"] = status.totalPages;
+    doc["screenOn"] = status.screenOn;
     doc["firmware"] = HubDeviceConfig::FIRMWARE_VERSION;
     doc["board"] = HubDeviceConfig::BOARD_NAME;
     doc["mqttPort"] = HubLimits::MQTT_BROKER_PORT;
@@ -509,6 +511,36 @@ void WebServerService::handleSetPage() {
     JsonDocument resp;
     resp["ok"] = true;
     resp["page"] = page;
+
+    String payload;
+    serializeJson(resp, payload);
+    sendJsonString(200, payload);
+}
+
+void WebServerService::handleSetScreenPower() {
+    if (!requireApiAuth()) {
+        return;
+    }
+
+    if (!callbacks_.setScreenPower) {
+        sendJsonError(503, "Controle de energia da tela indisponivel.");
+        return;
+    }
+
+    const String body = server_.arg("plain");
+    JsonDocument doc;
+    const DeserializationError parseErr = deserializeJson(doc, body);
+    if (parseErr || !doc["on"].is<bool>()) {
+        sendJsonError(400, "Campo booleano 'on' obrigatorio.");
+        return;
+    }
+
+    const bool on = doc["on"].as<bool>();
+    callbacks_.setScreenPower(on);
+
+    JsonDocument resp;
+    resp["ok"] = true;
+    resp["screenOn"] = on;
 
     String payload;
     serializeJson(resp, payload);

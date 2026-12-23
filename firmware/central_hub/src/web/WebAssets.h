@@ -201,6 +201,9 @@ button{cursor:pointer}
 
     <div class="quick-controls">
       <div class="ctrl-group">
+        <button type="button" class="pill active" id="btnScreenPower" title="Ligar/Desligar a tela física (mesmo efeito do botão SW1)">Tela: Ligada</button>
+      </div>
+      <div class="ctrl-group">
         <span>Brilho da Tela:</span>
         <input type="range" id="quickBrightness" min="5" max="100" value="85" aria-label="Brilho da tela">
         <span class="mono" id="quickBrightnessVal">85%</span>
@@ -628,6 +631,13 @@ button{cursor:pointer}
     $('sysStats').textContent = `${st.totalMqttMessages ?? 0} msgs • Uptime ${formatUptime(st.uptimeSeconds)}`;
     $('topicsCount').textContent = String(st.trackedTopicCount ?? state.topics.length ?? 0);
 
+    const screenOn = st.screenOn !== false;
+    const powerBtn = $('btnScreenPower');
+    if (powerBtn) {
+      powerBtn.textContent = screenOn ? 'Tela: Ligada' : 'Tela: Desligada';
+      powerBtn.className = `pill${screenOn ? ' active' : ''}`;
+    }
+
     const totalPages = Math.max(1, Number(st.totalPages) || 1);
     const activePage = Math.max(0, Number(st.activePage) || 0);
     const pills = $('pagePills');
@@ -639,6 +649,23 @@ button{cursor:pointer}
       btn.textContent = `Pág ${p + 1}`;
       btn.addEventListener('click', () => setDisplayPage(p));
       pills.appendChild(btn);
+    }
+  }
+
+  async function toggleDisplayPower() {
+    const currentlyOn = !state.status || state.status.screenOn !== false;
+    const nextOn = !currentlyOn;
+    try {
+      await apiFetch('/api/display/power', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ on: nextOn })
+      });
+      if (state.status) state.status.screenOn = nextOn;
+      renderTopBar();
+      toast(nextOn ? 'Tela física ligada' : 'Tela física desligada (broker continua ativo)', 'ok');
+    } catch (err) {
+      toast(`Erro ao alternar tela: ${err.message}`, 'err');
     }
   }
 
@@ -1442,6 +1469,8 @@ button{cursor:pointer}
       } catch (_) {}
       window.location.replace('/login');
     });
+
+    $('btnScreenPower').addEventListener('click', toggleDisplayPower);
 
     $('quickBrightness').addEventListener('input', (e) => {
       const val = e.target.value;

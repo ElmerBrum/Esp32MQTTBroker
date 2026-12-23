@@ -20,6 +20,7 @@ bool DisplayDriver::begin(uint8_t rotation, uint8_t brightnessPct, bool invertCo
     rotation_ = normalizeRotation(rotation);
     brightnessPct_ = clampBrightness(brightnessPct);
     invertColors_ = invertColors;
+    powerOn_ = true;
 
     if (!backlightAttached_) {
         backlightAttached_ = ledcAttach(
@@ -68,7 +69,12 @@ bool DisplayDriver::begin(uint8_t rotation, uint8_t brightnessPct, bool invertCo
 
 void DisplayDriver::setBrightness(uint8_t brightnessPct) {
     brightnessPct_ = clampBrightness(brightnessPct);
+    if (powerOn_) {
+        applyBacklight();
+    }
+}
 
+void DisplayDriver::applyBacklight() {
     if (!backlightAttached_) {
         backlightAttached_ = ledcAttach(
             static_cast<uint8_t>(DisplayPinConfig::BACKLIGHT_PIN),
@@ -77,6 +83,11 @@ void DisplayDriver::setBrightness(uint8_t brightnessPct) {
     }
 
     if (!backlightAttached_) {
+        return;
+    }
+
+    if (!powerOn_) {
+        ledcWrite(static_cast<uint8_t>(DisplayPinConfig::BACKLIGHT_PIN), 0);
         return;
     }
 
@@ -108,12 +119,39 @@ void DisplayDriver::setInvertColors(bool invert) {
     }
 }
 
+void DisplayDriver::setPower(bool on) {
+    if (on == powerOn_) {
+        return;
+    }
+
+    powerOn_ = on;
+    if (!initialized_) {
+        return;
+    }
+
+    if (!powerOn_) {
+        applyBacklight();  // Apaga backlight imediatamente (PWM 0)
+        if (panel_ != nullptr) {
+            panel_->displayOff();  // NV3041A SLPIN: reduz consumo do vidro LCD
+        }
+    } else {
+        if (panel_ != nullptr) {
+            panel_->displayOn();  // NV3041A SLPOUT
+        }
+        applyBacklight();
+    }
+}
+
+bool DisplayDriver::isPowerOn() const {
+    return powerOn_;
+}
+
 Arduino_GFX* DisplayDriver::canvas() {
     return canvas_;
 }
 
 void DisplayDriver::flush() {
-    if (canvas_ != nullptr && initialized_) {
+    if (canvas_ != nullptr && initialized_ && powerOn_) {
         canvas_->flush();
     }
 }

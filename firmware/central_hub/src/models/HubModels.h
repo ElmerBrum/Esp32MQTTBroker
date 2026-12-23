@@ -88,4 +88,5 @@ struct HubRuntimeStatus {
     size_t trackedTopicCount = 0;
     uint8_t activePage = 0;
     uint8_t totalPages = 1;
+    bool screenOn = true;
 };

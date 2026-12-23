@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace HubDeviceConfig {
-constexpr const char* FIRMWARE_VERSION = "1.3.2";
+constexpr const char* FIRMWARE_VERSION = "1.4.0";
 constexpr const char* BOARD_NAME = "JC4827W543 (ESP32-S3)";
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;
 }  // namespace HubDeviceConfig
@@ -44,6 +44,12 @@ constexpr int8_t MISO = 13;
 constexpr uint32_t SPI_FREQ_HZ = 8000000;
 constexpr uint32_t SPI_FALLBACK_FREQ_HZ = 4000000;
 }  // namespace SdCardPinConfig
+
+namespace ButtonPinConfig {
+// Botao SW1 (BOOT) integrado na placa JC4827W543 (ativo em LOW com pull-up)
+constexpr int8_t SW1_BOOT_PIN = 0;
+constexpr uint32_t DEBOUNCE_MS = 50;
+}  // namespace ButtonPinConfig
 
 namespace HubLimits {
 constexpr size_t MAX_WIDGETS = 24;
